@@ -51,14 +51,18 @@ afterAll(async () => {
   await closeDb();
 });
 
-describe("heartbeat route against the real database", () => {
+describe("job route against the real database", () => {
+  // The heartbeat handler reads the Alpaca account (a valid paper key is not guaranteed here), so the
+  // ok and duplicate path runs a test job through the real store; the 401 paths use the real route.
   it("writes one ok row for an authorised delivery, and de-dupes a repeat ce-id", async () => {
+    const job = tid();
+    const handle = withJob(job, async () => ({ heartbeat: true }), { guard: "none", lock: tid() }, deps());
     const ceId = tid();
-    const first = await GET(req({ ...bearer(), "ce-id": ceId }));
+    const first = await handle(req({ ...bearer(), "ce-id": ceId }));
     expect(first.status).toBe(200);
-    expect(await first.json()).toEqual({ status: "ok", job: "heartbeat" });
+    expect(await first.json()).toEqual({ status: "ok", job });
 
-    let rows = await rowsFor("heartbeat", ceId);
+    let rows = await rowsFor(job, ceId);
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("ok");
     expect(rows[0].source).toBe("schedule");
@@ -66,11 +70,11 @@ describe("heartbeat route against the real database", () => {
     expect(rows[0].scheduledAt).toBeNull();
     expect(rows[0].duplicateCount).toBe(0);
 
-    const second = await GET(req({ ...bearer(), "ce-id": ceId }));
+    const second = await handle(req({ ...bearer(), "ce-id": ceId }));
     expect(second.status).toBe(200);
-    expect(await second.json()).toEqual({ status: "duplicate", job: "heartbeat" });
+    expect(await second.json()).toEqual({ status: "duplicate", job });
 
-    rows = await rowsFor("heartbeat", ceId);
+    rows = await rowsFor(job, ceId);
     expect(rows).toHaveLength(1);
     expect(rows[0].duplicateCount).toBe(1);
   });
