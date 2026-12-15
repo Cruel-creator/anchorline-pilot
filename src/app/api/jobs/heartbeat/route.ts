@@ -1,5 +1,6 @@
 import { readSafetyState } from "@/lib/alpaca/account";
 import { getAlpaca } from "@/lib/alpaca/client";
+import { jobOptsFor } from "@/lib/jobs/schedules";
 import { withJob } from "@/lib/jobs/withJob";
 
 export const dynamic = "force-dynamic";
@@ -22,5 +23,5 @@ export const GET = withJob(
       tradingBlocked: s.tradingBlocked,
     };
   },
-  { guard: "none", lock: "lock:heartbeat" },
+  jobOptsFor("heartbeat"),
 );

@@ -6,6 +6,12 @@
       "timezone": "America/New_York",
       "path": "/api/jobs/heartbeat",
       "requestMethod": "GET"
+    },
+    "research-tick": {
+      "schedule": "*/15 4-19 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/research-tick",
+      "requestMethod": "GET"
     }
   }
 }

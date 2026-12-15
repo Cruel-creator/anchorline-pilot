@@ -8,6 +8,8 @@
 //     --heartbeat  GET /api/jobs/heartbeat with the CRON_SECRET bearer, expect 200 + status ok,
 //                  then GET / and expect the heartbeat row (ok, finished within 10 minutes)
 //     --routes     every schedule path in vercel.json answers 401 with no bearer and a wrong bearer
+//     --run-all    GET every unique schedule path with the bearer and no ce-id; expect HTTP 200 with status ok
+//                  or skipped_closed (outside market hours trade-tick reports skipped_closed)
 //     --safety     (after --heartbeat) the Account safety panel shows margin multiplier 1 and shorting disabled
 //     --access     the Access checks panel lists all five kinds and the schedules verdict is go or partial
 //     --local      build a local `next start` first (needs `npm run build`); --heartbeat and --routes
@@ -105,7 +107,7 @@ function stopChild(child) {
   }
 }
 
-/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean, safety?: boolean }} extra @returns {Promise<boolean>} */
+/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean, safety?: boolean, runAll?: boolean }} extra @returns {Promise<boolean>} */
 async function runLocal(port, extra) {
   if (!existsSync(".next/BUILD_ID")) {
     console.log("FAIL build-present .next/BUILD_ID missing (run npm run build)");
@@ -143,6 +145,7 @@ async function runLocal(port, extra) {
     const base = `http://127.0.0.1:${port}`;
     if (extra.heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (extra.routes) ok = (await runRoutes(base)) && ok;
+    if (extra.runAll) ok = (await runAll(base)) && ok;
     if (extra.access) ok = (await runAccess(base)) && ok;
     if (extra.safety) ok = (await runSafety(base)) && ok;
   } finally {
@@ -332,10 +335,44 @@ async function runSafety(base) {
   return ok;
 }
 
-/** @returns {string[]} schedule paths declared in vercel.json */
+/** @returns {string[]} unique schedule paths declared in vercel.json, in file order */
 function schedulePaths() {
   const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
-  return Object.values(cfg.schedules ?? {}).map((entry) => String(entry.path));
+  return [...new Set(Object.values(cfg.schedules ?? {}).map((entry) => String(entry.path)))];
+}
+
+/** @param {string} base @returns {Promise<boolean>} */
+async function runAll(base) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) {
+    console.log("FAIL manual-run CRON_SECRET is not set");
+    return false;
+  }
+  const root = base.replace(/\/+$/, "");
+  let ok = true;
+  for (const path of schedulePaths()) {
+    try {
+      const res = await fetch(`${root}${path}`, { headers: { authorization: `Bearer ${secret}` }, redirect: "manual" });
+      /** @type {{ status?: string } | null} */
+      let body = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = null;
+      }
+      const status = body && typeof body.status === "string" ? body.status : "none";
+      if (res.status === 200 && (status === "ok" || status === "skipped_closed")) {
+        console.log(`PASS manual-run:${path} ${status}`);
+      } else {
+        console.log(`FAIL manual-run:${path} http ${res.status}, json status ${status}`);
+        ok = false;
+      }
+    } catch {
+      console.log(`FAIL manual-run:${path} request failed`);
+      ok = false;
+    }
+  }
+  return ok;
 }
 
 /** @param {string} base @returns {Promise<boolean>} */
@@ -386,14 +423,15 @@ async function main() {
   const routes = argv.includes("--routes");
   const access = argv.includes("--access");
   const safety = argv.includes("--safety");
+  const runAllFlag = argv.includes("--run-all");
   if (argv.includes("--local")) {
     const port = Number(argValue(argv, "--port") ?? "3100");
-    if (heartbeat || routes) loadLocalEnv();
-    const ok = await runLocal(port, { heartbeat, routes, access, safety });
+    if (heartbeat || routes || runAllFlag) loadLocalEnv();
+    const ok = await runLocal(port, { heartbeat, routes, access, safety, runAll: runAllFlag });
     process.exit(ok ? 0 : 1);
   }
   const waitSha = argv.includes("--wait-sha");
-  if (argv.includes("--url") || waitSha || heartbeat || routes || access || safety) {
+  if (argv.includes("--url") || waitSha || heartbeat || routes || access || safety || runAllFlag) {
     loadLocalEnv();
     const base = argValue(argv, "--url") ?? process.env.PUBLIC_BASE_URL;
     if (!base) {
@@ -403,12 +441,13 @@ async function main() {
     let ok = await runRemote(base, waitSha);
     if (heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (routes) ok = (await runRoutes(base)) && ok;
+    if (runAllFlag) ok = (await runAll(base)) && ok;
     if (access) ok = (await runAccess(base)) && ok;
     if (safety) ok = (await runSafety(base)) && ok;
     process.exit(ok ? 0 : 1);
   }
   console.log(
-    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] [--safety] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access] [--safety]",
+    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] [--safety] [--run-all] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access] [--safety] [--run-all]",
   );
   process.exit(1);
 }

@@ -3,9 +3,9 @@ import type { JobSchedule } from "@/lib/jobs/schedules";
 import { buildAccessView, buildStatusView, type AccessRow, type RunRow } from "./viewModel";
 
 const schedules: JobSchedule[] = [
-  { name: "heartbeat", job: "heartbeat", path: "/api/jobs/heartbeat", cron: "0 * * * *", guard: "none" },
-  { name: "news", job: "news", path: "/api/jobs/news", cron: "*/15 * * * *", guard: "none" },
-  { name: "report", job: "report", path: "/api/jobs/report", cron: "0 8 * * *", guard: "none" },
+  { name: "heartbeat", job: "heartbeat", path: "/api/jobs/heartbeat", cron: "0 * * * *", guard: "none", lock: "lock:heartbeat", maxStaleMs: 1_800_000 },
+  { name: "news", job: "news", path: "/api/jobs/news", cron: "*/15 * * * *", guard: "none", lock: "lock:news", maxStaleMs: 1_800_000 },
+  { name: "report", job: "report", path: "/api/jobs/report", cron: "0 8 * * *", guard: "none", lock: "lock:report", maxStaleMs: 1_800_000 },
 ];
 
 const at = (iso: string) => new Date(iso);
