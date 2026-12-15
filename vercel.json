@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "heartbeat": {
+      "schedule": "0 * * * *",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/heartbeat",
+      "requestMethod": "GET"
+    }
+  }
+}
