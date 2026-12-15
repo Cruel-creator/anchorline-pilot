@@ -1,0 +1,5 @@
+#!/bin/sh
+node scripts/check-hygiene.mjs --staged || {
+  echo "hygiene check failed: unstage the offending file with git restore --staged <path>"
+  exit 1
+}
