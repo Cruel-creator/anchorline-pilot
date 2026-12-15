@@ -347,6 +347,8 @@ export interface JudgePendingOpts {
   allowNegativeIds?: boolean;
   /** Override rules.max_judgements_per_tick (the script's --limit). */
   limit?: number;
+  /** Default 8. The rolled-back integration test uses 1 because it shares one connection. */
+  concurrency?: number;
 }
 
 export interface PendingStats {
@@ -444,7 +446,7 @@ export async function judgePending(
         throw err;
       }
     },
-    { concurrency: CONCURRENCY, stop },
+    { concurrency: opts.concurrency ?? CONCURRENCY, stop },
   );
   stats.not_started = batchRes.notStarted.length;
 

@@ -7,13 +7,9 @@ import { existsSync } from "node:fs";
 import { inArray } from "drizzle-orm";
 import { closeDb, getDb } from "../src/db/client";
 import { judgements, llmUsage } from "../src/db/tables";
-import { getAlpaca } from "../src/lib/alpaca/client";
 import { systemClock } from "../src/lib/clock";
-import { getGeminiEnv } from "../src/lib/env";
-import { callStructured, createGeminiDeps } from "../src/lib/llm/client";
-import { ingestNews } from "../src/lib/news/ingest";
 import { safeErrorText } from "../src/lib/redact";
-import { dbTrust, judgePending } from "../src/lib/signals/judge";
+import { executeResearchTick } from "../src/lib/signals/researchTick";
 import { loadActiveRules } from "../src/lib/trading/rules";
 
 if (existsSync(".env.local")) {
@@ -34,36 +30,26 @@ function arg(name: string): string | undefined {
 async function research(limit: number): Promise<number> {
   let fails = 0;
   const db = getDb();
-  const clock = systemClock;
-  const rules = await loadActiveRules(db, clock.now());
+  const rules = await loadActiveRules(db, systemClock.now());
   if (rules.version === 1) console.log("PASS rule-v1");
   else {
     console.log(`FAIL rule-v1 version=${rules.version}`);
     fails++;
   }
 
-  try {
-    const r = await ingestNews({ db, alpaca: getAlpaca() as never, clock }, { maxArticles: 50 });
-    console.log(`PASS ingested n=${r.inserted} fetched=${r.fetched} duplicates=${r.duplicates}`);
-  } catch (err) {
-    console.log(`FAIL ingest reason=${safeErrorText(err)}`);
+  // Same code path as the route: synthetic ctx, 280 s deadline. --limit overrides max_judgements_per_tick.
+  const run = await executeResearchTick({ now: new Date(), deadline: AbortSignal.timeout(280_000) }, { db, limit });
+  if (run.ingest) console.log(`PASS ingested n=${run.ingest.inserted} fetched=${run.ingest.fetched} duplicates=${run.ingest.duplicates}`);
+  for (const e of run.errors) {
+    console.log(`FAIL ${e.split(":")[0]} reason=${e}`);
     fails++;
   }
-
-  const model = getGeminiEnv().CLASSIFIER_MODEL;
-  const gemini = createGeminiDeps();
-  const stats = await judgePending(
-    { db, clock, model, trust: dbTrust(db), callStructured: (req) => callStructured(req, gemini) },
-    rules.config,
-    rules.id,
-    { limit },
-  );
-  const rows = stats.judgedNewsIds.length
-    ? await db.select().from(judgements).where(inArray(judgements.newsItemId, stats.judgedNewsIds))
-    : [];
+  const stats = run.judged;
+  const ids = stats?.judgedNewsIds ?? [];
+  const rows = ids.length ? await db.select().from(judgements).where(inArray(judgements.newsItemId, ids)) : [];
   if (rows.length > 0) console.log(`PASS judgement-row n=${rows.length}`);
   else {
-    console.log(`FAIL judgement-row n=0 llm_errors=${stats.llm_errors} circuit_open=${stats.circuit_open}`);
+    console.log(`FAIL judgement-row n=0 llm_errors=${stats?.llm_errors ?? "n/a"} circuit_open=${stats?.circuit_open ?? "n/a"}`);
     fails++;
   }
   const usageIds = rows.map((j) => j.llmUsageId).filter((x): x is string => !!x);
@@ -82,9 +68,7 @@ async function research(limit: number): Promise<number> {
     const u = usage.find((x) => x.id === j.llmUsageId);
     console.log(`INFO decision=${j.decision} valid=${j.valid} costUsd=${u?.costUsd ?? "n/a"}`);
   }
-  console.log(
-    `INFO stats considered=${stats.considered} judged=${stats.judged} buy_signals=${stats.buy_signals} invalid=${stats.invalid} llm_errors=${stats.llm_errors} guarded=${JSON.stringify(stats.guarded)}`,
-  );
+  console.log(`INFO tick stats=${JSON.stringify(run.stats)}`);
   return fails;
 }
 
