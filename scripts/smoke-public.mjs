@@ -1,11 +1,15 @@
 // Logged-out HTTP smoke checks (no dependencies).
 //
 // Usage:
-//   node scripts/smoke-public.mjs --local [--port 3100]
-//   node scripts/smoke-public.mjs [--url <base>] [--wait-sha] [--heartbeat]
+//   node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes]
+//   node scripts/smoke-public.mjs [--url <base>] [--wait-sha] [--heartbeat] [--routes]
 //     --url        base URL (default: PUBLIC_BASE_URL from .env.local)
 //     --wait-sha   poll / every 15 s (up to 480 s) until data-build-sha equals HEAD
-//     --heartbeat  GET /api/jobs/heartbeat with the CRON_SECRET bearer, expect 200 + status ok
+//     --heartbeat  GET /api/jobs/heartbeat with the CRON_SECRET bearer, expect 200 + status ok,
+//                  then GET / and expect the heartbeat row (ok, finished within 10 minutes)
+//     --routes     every schedule path in vercel.json answers 401 with no bearer and a wrong bearer
+//     --local      build a local `next start` first (needs `npm run build`); --heartbeat and --routes
+//                  then run against that local server (needs DATABASE_URL and CRON_SECRET in .env.local)
 //
 // Built around a registry of named checks so later plans add modes and checks
 // without restructuring. A check receives the response snapshot
@@ -13,7 +17,8 @@
 // on failure. Output never includes the response body.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 
 /** @typedef {{ status: number, location: string | null, body: string }} Snapshot */
 /** @type {Array<{ name: string, run: (snap: Snapshot) => string | null }>} */
@@ -42,6 +47,20 @@ register("trading-banner", (snap) =>
   snap.body.includes("Trading: not yet enabled")
     ? null
     : "trading banner text not found",
+);
+
+// Deployment Protection would answer a logged-out visitor with a redirect or a 401/403 login page.
+register("no-login-redirect", (snap) => {
+  if (snap.status >= 300 && snap.status < 400) return `redirect status ${snap.status}`;
+  if (snap.location !== null && /vercel\.com\/login/i.test(snap.location)) return "location points at a Vercel login";
+  return null;
+});
+
+// Job execution ids start with "manual:" for manual runs; bearer tokens must never be echoed.
+register("no-id-leak", (snap) =>
+  snap.body.includes("manual:") || snap.body.includes("Bearer")
+    ? "an execution id or bearer token marker appears in the page"
+    : null,
 );
 
 register("no-email-leak", (snap) =>
@@ -84,8 +103,8 @@ function stopChild(child) {
   }
 }
 
-/** @param {number} port @returns {Promise<boolean>} */
-async function runLocal(port) {
+/** @param {number} port @param {{ heartbeat: boolean, routes: boolean }} extra @returns {Promise<boolean>} */
+async function runLocal(port, extra) {
   if (!existsSync(".next/BUILD_ID")) {
     console.log("FAIL build-present .next/BUILD_ID missing (run npm run build)");
     return false;
@@ -119,6 +138,9 @@ async function runLocal(port) {
         ok = false;
       }
     }
+    const base = `http://127.0.0.1:${port}`;
+    if (extra.heartbeat) ok = (await runHeartbeat(base)) && ok;
+    if (extra.routes) ok = (await runRoutes(base)) && ok;
   } finally {
     stopChild(child);
   }
@@ -191,7 +213,7 @@ async function runHeartbeat(base) {
     }
     if (res.status === 200 && body && body.status === "ok") {
       console.log("PASS heartbeat-200");
-      return true;
+      return await checkHeartbeatRowVisible(base);
     }
     console.log(
       `FAIL heartbeat-200 http ${res.status}, json status ${body && body.status ? body.status : "none"}`,
@@ -200,6 +222,80 @@ async function runHeartbeat(base) {
     console.log("FAIL heartbeat-200 request failed");
   }
   return false;
+}
+
+/** @param {string} html @returns {{ status: string, finishedAt: string } | null} */
+function parseHeartbeatItem(html) {
+  const tag = /<li\b[^>]*\bdata-job="heartbeat"[^>]*>/.exec(html);
+  if (!tag) return null;
+  const status = /\bdata-status="([^"]*)"/.exec(tag[0]);
+  const finished = /\bdata-finished-at="([^"]*)"/.exec(tag[0]);
+  return { status: status ? status[1] : "", finishedAt: finished ? finished[1] : "" };
+}
+
+/** @param {string} base @returns {Promise<boolean>} */
+async function checkHeartbeatRowVisible(base) {
+  const snap = await fetchSnapshot(`${base.replace(/\/+$/, "")}/`);
+  if (snap === null) {
+    console.log("FAIL heartbeat-row-visible page request failed");
+    return false;
+  }
+  const item = parseHeartbeatItem(snap.body);
+  if (!item) {
+    console.log("FAIL heartbeat-row-visible no heartbeat item on the page");
+    return false;
+  }
+  const finishedMs = Date.parse(item.finishedAt);
+  if (item.status !== "ok") {
+    console.log(`FAIL heartbeat-row-visible data-status is "${item.status}", expected ok`);
+    return false;
+  }
+  if (Number.isNaN(finishedMs) || Date.now() - finishedMs > 600_000 || finishedMs - Date.now() > 60_000) {
+    console.log("FAIL heartbeat-row-visible data-finished-at is not within the last 10 minutes");
+    return false;
+  }
+  console.log("PASS heartbeat-row-visible");
+  return true;
+}
+
+/** @returns {string[]} schedule paths declared in vercel.json */
+function schedulePaths() {
+  const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
+  return Object.values(cfg.schedules ?? {}).map((entry) => String(entry.path));
+}
+
+/** @param {string} base @returns {Promise<boolean>} */
+async function runRoutes(base) {
+  const root = base.replace(/\/+$/, "");
+  const paths = schedulePaths();
+  if (paths.length === 0) {
+    console.log("FAIL routes-found vercel.json declares no schedule paths");
+    return false;
+  }
+  let ok = true;
+  for (const path of paths) {
+    /** @type {Array<[string, Record<string, string>]>} */
+    const variants = [
+      ["route-401-noauth", {}],
+      ["route-401-wrong", { authorization: `Bearer wrong-${randomBytes(8).toString("hex")}` }],
+    ];
+    for (const [name, headers] of variants) {
+      try {
+        const res = await fetch(`${root}${path}`, { headers, redirect: "manual" });
+        await res.arrayBuffer();
+        if (res.status === 401) {
+          console.log(`PASS ${name}:${path}`);
+        } else {
+          console.log(`FAIL ${name}:${path} expected 401, got ${res.status}`);
+          ok = false;
+        }
+      } catch {
+        console.log(`FAIL ${name}:${path} request failed`);
+        ok = false;
+      }
+    }
+  }
+  return ok;
 }
 
 function loadLocalEnv() {
@@ -212,14 +308,16 @@ function loadLocalEnv() {
 
 async function main() {
   const argv = process.argv.slice(2);
+  const heartbeat = argv.includes("--heartbeat");
+  const routes = argv.includes("--routes");
   if (argv.includes("--local")) {
     const port = Number(argValue(argv, "--port") ?? "3100");
-    const ok = await runLocal(port);
+    if (heartbeat || routes) loadLocalEnv();
+    const ok = await runLocal(port, { heartbeat, routes });
     process.exit(ok ? 0 : 1);
   }
   const waitSha = argv.includes("--wait-sha");
-  const heartbeat = argv.includes("--heartbeat");
-  if (argv.includes("--url") || waitSha || heartbeat) {
+  if (argv.includes("--url") || waitSha || heartbeat || routes) {
     loadLocalEnv();
     const base = argValue(argv, "--url") ?? process.env.PUBLIC_BASE_URL;
     if (!base) {
@@ -228,10 +326,11 @@ async function main() {
     }
     let ok = await runRemote(base, waitSha);
     if (heartbeat) ok = (await runHeartbeat(base)) && ok;
+    if (routes) ok = (await runRoutes(base)) && ok;
     process.exit(ok ? 0 : 1);
   }
   console.log(
-    "usage: node scripts/smoke-public.mjs --local [--port 3100] | [--url <base>] [--wait-sha] [--heartbeat]",
+    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] | [--url <base>] [--wait-sha] [--heartbeat] [--routes]",
   );
   process.exit(1);
 }

@@ -1,7 +1,11 @@
+import { getDb } from "@/db/client";
+import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
+import { buildStatusView, createDbStatusSource, type JobHealth } from "@/lib/status/viewModel";
+
 export const dynamic = "force-dynamic";
 
+// Job health is rendered from Postgres below; the remaining sections stay placeholders until their plans land.
 const SECTIONS: ReadonlyArray<{ title: string; empty: string }> = [
-  { title: "Job health", empty: "No scheduled job runs have been recorded yet." },
   { title: "Access checks", empty: "No access checks have been recorded yet." },
   {
     title: "Account safety",
@@ -10,7 +14,18 @@ const SECTIONS: ReadonlyArray<{ title: string; empty: string }> = [
   { title: "Views", empty: "Dashboard views are not published yet." },
 ];
 
-export default function StatusPage() {
+async function loadJobs(): Promise<JobHealth[] | null> {
+  try {
+    const rows = await createDbStatusSource(getDb()).latestRuns();
+    return buildStatusView(rows, JOB_SCHEDULES).jobs;
+  } catch {
+    // No error detail leaves the server (D-13).
+    return null;
+  }
+}
+
+export default async function StatusPage() {
+  const jobs = await loadJobs();
   const sha = process.env.VERCEL_GIT_COMMIT_SHA;
   const build = sha ? sha.slice(0, 7) : "local";
 
@@ -34,6 +49,35 @@ export default function StatusPage() {
       >
         Trading: not yet enabled
       </p>
+      <section className="mt-8" data-section="job-health">
+        <h2 className="text-lg font-semibold">Job health</h2>
+        {jobs === null ? (
+          <p className="mt-1 text-sm opacity-70">Status data unavailable</p>
+        ) : (
+          <ul className="mt-2 space-y-2 text-sm">
+            {jobs.map((job) => (
+              <li
+                key={job.schedule}
+                data-job={job.schedule}
+                data-status={job.status ?? "none"}
+                data-finished-at={job.finishedAt ?? ""}
+              >
+                <span className="font-medium">{job.schedule}</span>:{" "}
+                {job.status === null ? (
+                  "not run yet"
+                ) : (
+                  <>
+                    {job.status}
+                    {job.finishedEt && job.finishedIst
+                      ? `, finished ${job.finishedEt} / ${job.finishedIst}`
+                      : ", not finished"}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {SECTIONS.map((section) => (
         <section key={section.title} className="mt-8">
           <h2 className="text-lg font-semibold">{section.title}</h2>
