@@ -8,6 +8,7 @@
 //     --heartbeat  GET /api/jobs/heartbeat with the CRON_SECRET bearer, expect 200 + status ok,
 //                  then GET / and expect the heartbeat row (ok, finished within 10 minutes)
 //     --routes     every schedule path in vercel.json answers 401 with no bearer and a wrong bearer
+//     --safety     (after --heartbeat) the Account safety panel shows margin multiplier 1 and shorting disabled
 //     --access     the Access checks panel lists all five kinds and the schedules verdict is go or partial
 //     --local      build a local `next start` first (needs `npm run build`); --heartbeat and --routes
 //                  then run against that local server (needs DATABASE_URL and CRON_SECRET in .env.local)
@@ -104,7 +105,7 @@ function stopChild(child) {
   }
 }
 
-/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean }} extra @returns {Promise<boolean>} */
+/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean, safety?: boolean }} extra @returns {Promise<boolean>} */
 async function runLocal(port, extra) {
   if (!existsSync(".next/BUILD_ID")) {
     console.log("FAIL build-present .next/BUILD_ID missing (run npm run build)");
@@ -143,6 +144,7 @@ async function runLocal(port, extra) {
     if (extra.heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (extra.routes) ok = (await runRoutes(base)) && ok;
     if (extra.access) ok = (await runAccess(base)) && ok;
+    if (extra.safety) ok = (await runSafety(base)) && ok;
   } finally {
     stopChild(child);
   }
@@ -299,6 +301,37 @@ async function runAccess(base) {
   return ok;
 }
 
+/** @param {string} base @returns {Promise<boolean>} */
+async function runSafety(base) {
+  const snap = await fetchSnapshot(`${base.replace(/\/+$/, "")}/`);
+  if (snap === null) {
+    console.log("FAIL safety-panel page request failed");
+    return false;
+  }
+  let ok = true;
+  const tag = /<dl\b[^>]*\bdata-safety\b[^>]*>/.exec(snap.body);
+  if (tag) {
+    console.log("PASS safety-panel");
+  } else {
+    console.log("FAIL safety-panel no data-safety element on the page");
+    ok = false;
+  }
+  const tagText = tag ? tag[0] : "";
+  if (/\bdata-margin-multiplier="1"/.test(tagText)) {
+    console.log("PASS margin-multiplier-1");
+  } else {
+    console.log("FAIL margin-multiplier-1 data-margin-multiplier is not 1");
+    ok = false;
+  }
+  if (/\bdata-no-shorting="true"/.test(tagText)) {
+    console.log("PASS no-shorting");
+  } else {
+    console.log("FAIL no-shorting data-no-shorting is not true");
+    ok = false;
+  }
+  return ok;
+}
+
 /** @returns {string[]} schedule paths declared in vercel.json */
 function schedulePaths() {
   const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
@@ -352,14 +385,15 @@ async function main() {
   const heartbeat = argv.includes("--heartbeat");
   const routes = argv.includes("--routes");
   const access = argv.includes("--access");
+  const safety = argv.includes("--safety");
   if (argv.includes("--local")) {
     const port = Number(argValue(argv, "--port") ?? "3100");
     if (heartbeat || routes) loadLocalEnv();
-    const ok = await runLocal(port, { heartbeat, routes, access });
+    const ok = await runLocal(port, { heartbeat, routes, access, safety });
     process.exit(ok ? 0 : 1);
   }
   const waitSha = argv.includes("--wait-sha");
-  if (argv.includes("--url") || waitSha || heartbeat || routes || access) {
+  if (argv.includes("--url") || waitSha || heartbeat || routes || access || safety) {
     loadLocalEnv();
     const base = argValue(argv, "--url") ?? process.env.PUBLIC_BASE_URL;
     if (!base) {
@@ -370,10 +404,11 @@ async function main() {
     if (heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (routes) ok = (await runRoutes(base)) && ok;
     if (access) ok = (await runAccess(base)) && ok;
+    if (safety) ok = (await runSafety(base)) && ok;
     process.exit(ok ? 0 : 1);
   }
   console.log(
-    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access]",
+    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] [--safety] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access] [--safety]",
   );
   process.exit(1);
 }

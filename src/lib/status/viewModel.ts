@@ -1,14 +1,16 @@
 import { format } from "date-fns";
 import { tz } from "@date-fns/tz";
-import { desc } from "drizzle-orm";
+import Decimal from "decimal.js";
+import { and, desc, eq } from "drizzle-orm";
 import type { getDb } from "@/db/client";
 import { accessChecks, jobRuns } from "@/db/schema/ops";
 import { ACCESS_KINDS, type AccessKind, type AccessVerdict } from "@/lib/access/record";
 import type { JobSchedule } from "@/lib/jobs/schedules";
 
-// Whitelisted view model for the public status page (D-13). Only the fields
-// below ever leave the database: execution_id, stats and error are never
-// selected, so they cannot be rendered by accident.
+// Whitelisted view model for the public status page (D-13). Run rows expose only the
+// fields below: execution_id, stats and error are never selected for them. The one
+// exception is the latest ok heartbeat's stats, which buildSafetyView reduces to a fixed
+// key whitelist before anything is rendered.
 
 export type RunRow = {
   job: string;
@@ -26,9 +28,13 @@ export type AccessRow = {
   createdAt: Date;
 };
 
+/** The newest ok heartbeat: its raw stats (whitelisted later) and finish time. */
+export type HeartbeatReading = { stats: Record<string, unknown>; finishedAt: Date };
+
 export interface StatusSource {
   latestRuns(): Promise<RunRow[]>;
   latestAccessChecks(): Promise<AccessRow[]>;
+  latestOkHeartbeatStats(): Promise<HeartbeatReading | null>;
 }
 
 export type AccessHealth = {
@@ -52,7 +58,25 @@ export type JobHealth = {
   source: string | null;
 };
 
-export type StatusView = { jobs: JobHealth[]; access: AccessHealth[]; tradingEnabled: false };
+/** Account safety readback from the latest ok heartbeat (D-09, D-13). Money is pre-formatted text. */
+export type SafetyView = {
+  equity: string;
+  cash: string;
+  maxMarginMultiplier: string;
+  /** null when the reading did not carry a real boolean. */
+  noShorting: boolean | null;
+  accountStatus: string;
+  asOf: string;
+  asOfEt: string;
+  asOfIst: string;
+};
+
+export type StatusView = {
+  jobs: JobHealth[];
+  access: AccessHealth[];
+  safety: SafetyView | null;
+  tradingEnabled: false;
+};
 
 const ET = "America/New_York";
 const IST = "Asia/Kolkata";
@@ -72,6 +96,18 @@ export function createDbStatusSource(db: ReturnType<typeof getDb>): StatusSource
         })
         .from(jobRuns)
         .orderBy(jobRuns.job, jobRuns.scheduleName, desc(jobRuns.startedAt));
+    },
+    async latestOkHeartbeatStats() {
+      const [row] = await db
+        .select({ stats: jobRuns.stats, finishedAt: jobRuns.finishedAt })
+        .from(jobRuns)
+        .where(and(eq(jobRuns.job, "heartbeat"), eq(jobRuns.status, "ok")))
+        .orderBy(desc(jobRuns.startedAt))
+        .limit(1);
+      if (!row || !row.finishedAt || row.stats === null || typeof row.stats !== "object" || Array.isArray(row.stats)) {
+        return null;
+      }
+      return { stats: row.stats as Record<string, unknown>, finishedAt: row.finishedAt };
     },
     async latestAccessChecks() {
       return db
@@ -96,6 +132,7 @@ export function buildStatusView(
   rows: readonly RunRow[],
   schedules: readonly JobSchedule[],
   accessRows: readonly AccessRow[] = [],
+  heartbeat: HeartbeatReading | null = null,
 ): StatusView {
   const jobs = schedules.map((s): JobHealth => {
     let best: RunRow | null = null;
@@ -117,7 +154,47 @@ export function buildStatusView(
       source: best.source,
     };
   });
-  return { jobs, access: buildAccessView(accessRows), tradingEnabled: false };
+  return { jobs, access: buildAccessView(accessRows), safety: buildSafetyView(heartbeat), tradingEnabled: false };
+}
+
+const UNAVAILABLE = "unavailable";
+const SAFETY_KEYS = ["equity", "cash", "maxMarginMultiplier", "noShorting", "status"] as const;
+const THOUSANDS = /\B(?=(\d{3})+(?!\d))/g;
+
+/** Exact decimal formatting: half up to cents, thousands separators, never a float. */
+function formatMoney(value: unknown): string {
+  if (typeof value !== "string" || value.trim() === "") return UNAVAILABLE;
+  let d: Decimal;
+  try {
+    d = new Decimal(value);
+  } catch {
+    return UNAVAILABLE;
+  }
+  if (!d.isFinite()) return UNAVAILABLE;
+  const fixed = d.toFixed(2, Decimal.ROUND_HALF_UP);
+  const negative = fixed.startsWith("-");
+  const [whole, cents] = (negative ? fixed.slice(1) : fixed).split(".");
+  return `${negative ? "-" : ""}$${whole.replace(THOUSANDS, ",")}.${cents}`;
+}
+
+const text = (v: unknown): string => (typeof v === "string" && v !== "" ? v.slice(0, 40) : UNAVAILABLE);
+
+/** Pure: only the whitelisted stats keys are read; any other key is dropped. Null without an ok heartbeat. */
+export function buildSafetyView(heartbeat: HeartbeatReading | null): SafetyView | null {
+  if (heartbeat === null) return null;
+  const { stats, finishedAt } = heartbeat;
+  // An ok heartbeat from before the readback existed carries none of the safety keys: no panel data.
+  if (!SAFETY_KEYS.some((k) => k in stats)) return null;
+  return {
+    equity: formatMoney(stats.equity),
+    cash: formatMoney(stats.cash),
+    maxMarginMultiplier: text(stats.maxMarginMultiplier),
+    noShorting: typeof stats.noShorting === "boolean" ? stats.noShorting : null,
+    accountStatus: text(stats.status),
+    asOf: finishedAt.toISOString(),
+    asOfEt: `${format(finishedAt, "yyyy-MM-dd HH:mm", { in: tz(ET) })} ET`,
+    asOfIst: `${format(finishedAt, "yyyy-MM-dd HH:mm", { in: tz(IST) })} IST`,
+  };
 }
 
 const VERDICTS: readonly string[] = ["go", "no-go", "partial"];

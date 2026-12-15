@@ -1,6 +1,26 @@
+import { readSafetyState } from "@/lib/alpaca/account";
+import { getAlpaca } from "@/lib/alpaca/client";
 import { withJob } from "@/lib/jobs/withJob";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export const GET = withJob("heartbeat", async () => ({ heartbeat: true }), { guard: "none", lock: "lock:heartbeat" });
+// The heartbeat doubles as the account safety readback (D-09): the public status page renders
+// from this row instead of calling Alpaca per page request (D-13). Strings and booleans only;
+// Alpaca money stays as its numeric strings.
+export const GET = withJob(
+  "heartbeat",
+  async () => {
+    const s = await readSafetyState(getAlpaca());
+    return {
+      multiplier: s.multiplier,
+      maxMarginMultiplier: s.maxMarginMultiplier,
+      noShorting: s.noShorting,
+      cash: s.cash,
+      equity: s.equity,
+      status: s.status,
+      tradingBlocked: s.tradingBlocked,
+    };
+  },
+  { guard: "none", lock: "lock:heartbeat" },
+);

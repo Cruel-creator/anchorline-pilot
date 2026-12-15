@@ -165,3 +165,178 @@ describe("withJob", () => {
     expect(safeEqual("", "abc")).toBe(false);
   });
 });
+
+// Runner order and guard behaviour with call-logging fakes (plan 01-12).
+describe("withJob pipeline order", () => {
+  function logged() {
+    const store = new FakeJobStore();
+    const log = store.log;
+    let guardFactoryCalls = 0;
+    let guardCalls = 0;
+    const alpacaCalls: string[] = [];
+    const deps: JobDeps = {
+      ...makeDeps(store),
+      marketGuard: () => {
+        guardFactoryCalls += 1;
+        return {
+          isSessionDay: async () => {
+            guardCalls += 1;
+            log.push("guard");
+            alpacaCalls.push("calendar");
+            return true;
+          },
+          isMarketOpen: async () => {
+            guardCalls += 1;
+            log.push("guard");
+            alpacaCalls.push("clock");
+            return true;
+          },
+        };
+      },
+    };
+    return { store, deps, log, counts: () => ({ guardFactoryCalls, guardCalls, alpacaCalls }) };
+  }
+  const handlerSpy = vi.fn(async (ctx: JobContext) => {
+    void ctx;
+    return {};
+  });
+  beforeEach(() => handlerSpy.mockClear());
+
+  it("bearer failure makes zero store, guard-factory, guard and Alpaca calls", async () => {
+    const { store, deps, counts } = logged();
+    const handle = withJob("t", handlerSpy, { guard: "market-open", lock: "lock:t" }, deps);
+    const res = await handle(req({ authorization: "Bearer nope", "ce-id": "x", "ce-vssscheduledat": "2020-01-01T00:00:00Z" }));
+    expect(res.status).toBe(401);
+    expect(store.calls).toBe(0);
+    expect(counts()).toEqual({ guardFactoryCalls: 0, guardCalls: 0, alpacaCalls: [] });
+    expect(handlerSpy).not.toHaveBeenCalled();
+  });
+
+  it("decides stale before the guard, the guard before the lease, the lease before the handler", async () => {
+    const { store, deps, log } = logged();
+    const handler = vi.fn(async () => {
+      log.push("handler");
+      return {};
+    });
+    const handle = withJob("t", handler, { guard: "market-open", lock: "lock:t" }, deps);
+    const res = await handle(req(authed({ "ce-id": "e1", "ce-vssscheduledat": "2026-03-02T14:50:00Z" })));
+    expect(await res.json()).toEqual({ status: "ok", job: "t" });
+    expect(log).toEqual(["insert", "guard", "lease", "handler", "release"]);
+    expect(store.inserts[0].status).toBe("running");
+    expect(store.leases).toEqual([["lock:t", "e1", 330]]);
+    expect(store.releases).toEqual([["lock:t", "e1"]]);
+  });
+
+  it("skips a stale delivery before the guard, lease and handler", async () => {
+    const { store, deps, log, counts } = logged();
+    const handle = withJob("t", handlerSpy, { guard: "market-open", lock: "lock:t" }, deps);
+    const res = await handle(req(authed({ "ce-id": "late", "ce-vssscheduledat": "2026-03-02T14:29:59Z" })));
+    expect(await res.json()).toEqual({ status: "skipped_stale", job: "t" });
+    expect(store.inserts[0].status).toBe("skipped_stale");
+    expect(log).toEqual(["insert"]);
+    expect(counts().guardFactoryCalls).toBe(0);
+    expect(handlerSpy).not.toHaveBeenCalled();
+  });
+
+  it("treats exactly maxStaleMs old as fresh, honours a custom limit, and never skips on a missing time", async () => {
+    const { deps } = logged();
+    const edge = withJob("t", handlerSpy, { guard: "none", lock: "l" }, deps);
+    expect((await (await edge(req(authed({ "ce-id": "a", "ce-vssscheduledat": "2026-03-02T14:30:00Z" })))).json()).status).toBe("ok");
+    const tight = withJob("t", handlerSpy, { guard: "none", lock: "l", maxStaleMs: 60_000 }, logged().deps);
+    expect((await (await tight(req(authed({ "ce-id": "b", "ce-vssscheduledat": "2026-03-02T14:58:00Z" })))).json()).status).toBe("skipped_stale");
+    const none = withJob("t", handlerSpy, { guard: "none", lock: "l" }, logged().deps);
+    expect((await (await none(req(authed({ "ce-id": "c", "ce-vssscheduledat": "garbage" })))).json()).status).toBe("ok");
+    expect((await (await none(req(authed({ "ce-id": "d" })))).json()).status).toBe("ok");
+  });
+
+  it("uses isSessionDay(now) for session-day and isMarketOpen for market-open", async () => {
+    const a = logged();
+    await withJob("t", handlerSpy, { guard: "session-day", lock: "l" }, a.deps)(req(authed({ "ce-id": "s" })));
+    expect(a.counts().alpacaCalls).toEqual(["calendar"]);
+    const b = logged();
+    await withJob("t", handlerSpy, { guard: "market-open", lock: "l" }, b.deps)(req(authed({ "ce-id": "m" })));
+    expect(b.counts().alpacaCalls).toEqual(["clock"]);
+    const c = logged();
+    await withJob("t", handlerSpy, { guard: "none", lock: "l" }, c.deps)(req(authed({ "ce-id": "n" })));
+    expect(c.counts()).toEqual({ guardFactoryCalls: 0, guardCalls: 0, alpacaCalls: [] });
+  });
+
+  it("records skipped_closed and does not take the lease when the guard says closed", async () => {
+    const store = new FakeJobStore();
+    const deps: JobDeps = { ...makeDeps(store), marketGuard: () => ({ isSessionDay: async () => false, isMarketOpen: async () => false }) };
+    const res = await withJob("t", handlerSpy, { guard: "session-day", lock: "l" }, deps)(req(authed({ "ce-id": "c1" })));
+    expect(await res.json()).toEqual({ status: "skipped_closed", job: "t" });
+    expect(store.finishes[0].input.status).toBe("skipped_closed");
+    expect(store.leases).toHaveLength(0);
+    expect(handlerSpy).not.toHaveBeenCalled();
+  });
+
+  it("records skipped_locked when the lease is not acquired, without running the handler or releasing", async () => {
+    const { store, deps } = logged();
+    store.leaseResult = false;
+    const res = await withJob("t", handlerSpy, { guard: "none", lock: "lock:t" }, deps)(req(authed({ "ce-id": "l1" })));
+    expect(await res.json()).toEqual({ status: "skipped_locked", job: "t" });
+    expect(store.finishes[0].input.status).toBe("skipped_locked");
+    expect(handlerSpy).not.toHaveBeenCalled();
+    expect(store.releases).toHaveLength(0);
+  });
+
+  it("releases the lease once and records error when the handler throws", async () => {
+    const { store, deps } = logged();
+    const boom = vi.fn(async () => {
+      throw new Error("kaput");
+    });
+    const res = await withJob("t", boom, { guard: "none", lock: "lock:t" }, deps)(req(authed({ "ce-id": "h1" })));
+    expect(res.status).toBe(500);
+    expect(store.finishes[0].input.status).toBe("error");
+    expect(store.releases).toEqual([["lock:t", "h1"]]);
+  });
+
+  it("answers 503 with an error row and no lease or handler when the guard throws, and never leaks the error", async () => {
+    const store = new FakeJobStore();
+    const deps: JobDeps = {
+      ...makeDeps(store),
+      marketGuard: () => ({
+        isSessionDay: async () => {
+          throw new Error("CALENDAR_NOT_LOADED");
+        },
+        isMarketOpen: async () => false,
+      }),
+    };
+    const res = await withJob("t", handlerSpy, { guard: "session-day", lock: "l" }, deps)(req(authed({ "ce-id": "g1" })));
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain("CALENDAR");
+    expect(store.finishes[0].input.status).toBe("error");
+    expect(store.finishes[0].input.error).toContain("MARKET_GUARD_UNAVAILABLE: ");
+    expect(store.leases).toHaveLength(0);
+    expect(handlerSpy).not.toHaveBeenCalled();
+  });
+
+  it("also fails closed when constructing the guard throws", async () => {
+    const store = new FakeJobStore();
+    const deps: JobDeps = {
+      ...makeDeps(store),
+      marketGuard: () => {
+        throw new Error("alpaca client unavailable");
+      },
+    };
+    const res = await withJob("t", handlerSpy, { guard: "market-open", lock: "l" }, deps)(req(authed({ "ce-id": "g2" })));
+    expect(res.status).toBe(503);
+    expect(handlerSpy).not.toHaveBeenCalled();
+  });
+
+  it("hands the handler ordersEnabled false", async () => {
+    const { deps } = logged();
+    await withJob("t", handlerSpy, { guard: "none", lock: "l" }, deps)(req(authed({ "ce-id": "o1" })));
+    expect(handlerSpy.mock.calls[0][0].ordersEnabled).toBe(false);
+  });
+
+  it("a duplicate delivery takes no guard call and no lease", async () => {
+    const { store, deps, counts } = logged();
+    store.duplicateOnInsert = true;
+    const res = await withJob("t", handlerSpy, { guard: "market-open", lock: "l" }, deps)(req(authed({ "ce-id": "dup" })));
+    expect(await res.json()).toEqual({ status: "duplicate", job: "t" });
+    expect(counts().guardFactoryCalls).toBe(0);
+    expect(store.leases).toHaveLength(0);
+  });
+});

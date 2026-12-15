@@ -155,3 +155,65 @@ describe("access panel view", () => {
     expect(view.access[4].verdict).toBe("go");
   });
 });
+
+describe("account safety view", () => {
+  const reading = (stats: Record<string, unknown>, finishedAt = at("2026-12-15T16:00:02Z")) => ({ stats, finishedAt });
+  const goodStats = {
+    multiplier: "1",
+    maxMarginMultiplier: "1",
+    noShorting: true,
+    cash: "1234.5",
+    equity: "100000.005",
+    status: "ACTIVE",
+    tradingBlocked: false,
+  };
+
+  it("is null when there is no ok heartbeat", () => {
+    expect(buildStatusView([], schedules, [], null).safety).toBeNull();
+    expect(buildStatusView([], schedules).safety).toBeNull();
+  });
+
+  it("is null for an ok heartbeat from before the readback existed (no safety keys)", () => {
+    expect(buildStatusView([], schedules, [], reading({ heartbeat: true })).safety).toBeNull();
+  });
+
+  it("exposes only the whitelisted keys, formatted with decimal.js and no float rounding", () => {
+    const safety = buildStatusView([], schedules, [], reading({ ...goodStats, apiKey: "tok_leak", error: "boom" })).safety;
+    expect(safety).toEqual({
+      equity: "$100,000.01",
+      cash: "$1,234.50",
+      maxMarginMultiplier: "1",
+      noShorting: true,
+      accountStatus: "ACTIVE",
+      asOf: "2026-12-15T16:00:02.000Z",
+      asOfEt: "2026-12-15 11:00 ET",
+      asOfIst: "2026-12-15 21:30 IST",
+    });
+    const json = JSON.stringify(safety);
+    expect(json).not.toMatch(/tok_leak|boom|apiKey|tradingBlocked|multiplier\"/);
+  });
+
+  it("rounds half up on exact decimal strings, including negatives and large values", () => {
+    const money = (cash: string, equity: string) =>
+      buildStatusView([], schedules, [], reading({ ...goodStats, cash, equity })).safety;
+    expect(money("0.005", "1.005")?.equity).toBe("$1.01");
+    expect(money("0.005", "1.005")?.cash).toBe("$0.01");
+    expect(money("-1234.565", "1234567890.125")?.cash).toBe("-$1,234.57");
+    expect(money("0", "1234567890.125")?.equity).toBe("$1,234,567,890.13");
+  });
+
+  it("shows unavailable for a missing, non-numeric or wrongly typed money field instead of throwing", () => {
+    const safety = buildStatusView([], schedules, [], reading({ ...goodStats, cash: "abc", equity: 5 })).safety;
+    expect(safety?.cash).toBe("unavailable");
+    expect(safety?.equity).toBe("unavailable");
+    const missing = buildStatusView([], schedules, [], reading({ maxMarginMultiplier: "1" })).safety;
+    expect(missing?.cash).toBe("unavailable");
+    expect(missing?.noShorting).toBeNull();
+    expect(missing?.accountStatus).toBe("unavailable");
+  });
+
+  it("does not let a tampered flag type through as a boolean", () => {
+    const safety = buildStatusView([], schedules, [], reading({ ...goodStats, noShorting: "true" })).safety;
+    expect(safety?.noShorting).toBeNull();
+  });
+});
