@@ -11,8 +11,13 @@ class FakeJobStore implements JobStore {
   duplicates: Array<[string, string]> = [];
   finishes: Array<{ id: string; input: FinishRunInput }> = [];
   duplicateOnInsert = false;
+  leaseResult = true;
+  leases: Array<[string, string, number]> = [];
+  releases: Array<[string, string]> = [];
+  log: string[] = [];
 
   async insertRun(input: InsertRunInput) {
+    this.log.push("insert");
     this.inserts.push(input);
     return this.duplicateOnInsert ? null : "run-1";
   }
@@ -22,8 +27,17 @@ class FakeJobStore implements JobStore {
   async finishRun(id: string, input: FinishRunInput) {
     this.finishes.push({ id, input });
   }
+  async acquireLease(name: string, holder: string, ttlSec: number) {
+    this.log.push("lease");
+    this.leases.push([name, holder, ttlSec]);
+    return this.leaseResult;
+  }
+  async releaseLease(name: string, holder: string) {
+    this.log.push("release");
+    this.releases.push([name, holder]);
+  }
   get calls() {
-    return this.inserts.length + this.duplicates.length + this.finishes.length;
+    return this.log.length + this.duplicates.length + this.finishes.length;
   }
 }
 
@@ -33,6 +47,7 @@ function makeDeps(store: FakeJobStore, opts: { secret?: string | undefined } = {
     store,
     clock: { now: () => NOW },
     uuid: () => "fixed-uuid",
+    marketGuard: () => ({ isSessionDay: async () => true, isMarketOpen: async () => true }),
   };
 }
 
@@ -52,7 +67,7 @@ describe("withJob", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("answers 500 and runs nothing when CRON_SECRET is unset", async () => {
-    const handle = withJob("t", okHandler, { guard: "none" }, makeDeps(store, { secret: undefined }));
+    const handle = withJob("t", okHandler, { guard: "none", lock: "lock:t" }, makeDeps(store, { secret: undefined }));
     const res = await handle(req(authed()));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "misconfigured" });
@@ -67,7 +82,7 @@ describe("withJob", () => {
     ["wrong, different length", { authorization: "Bearer short" }],
     ["no Bearer prefix", { authorization: SECRET }],
   ])("answers 401 with zero store calls for %s Authorization", async (_label, headers) => {
-    const handle = withJob("t", okHandler, { guard: "none" }, makeDeps(store));
+    const handle = withJob("t", okHandler, { guard: "none", lock: "lock:t" }, makeDeps(store));
     const res = await handle(req({ ...headers, "ce-id": "abc" }));
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "unauthorized" });
@@ -77,7 +92,7 @@ describe("withJob", () => {
   });
 
   it("runs a new delivery once: insert, handler, finish ok", async () => {
-    const handle = withJob("t", okHandler, { guard: "none" }, makeDeps(store));
+    const handle = withJob("t", okHandler, { guard: "none", lock: "lock:t" }, makeDeps(store));
     const res = await handle(
       req(authed({ "ce-id": "exec-1", "ce-vssschedulename": "heartbeat", "ce-vssscheduledat": "2026-03-02T15:00:00Z" })),
     );
@@ -98,7 +113,7 @@ describe("withJob", () => {
 
   it("answers 200 duplicate for a repeated ce-id without running the handler", async () => {
     store.duplicateOnInsert = true;
-    const handle = withJob("t", okHandler, { guard: "none" }, makeDeps(store));
+    const handle = withJob("t", okHandler, { guard: "none", lock: "lock:t" }, makeDeps(store));
     const res = await handle(req(authed({ "ce-id": "exec-1" })));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "duplicate", job: "t" });
@@ -108,7 +123,7 @@ describe("withJob", () => {
   });
 
   it("uses manual:<uuid> and source manual when ce-id is absent", async () => {
-    const handle = withJob("t", okHandler, { guard: "none" }, makeDeps(store));
+    const handle = withJob("t", okHandler, { guard: "none", lock: "lock:t" }, makeDeps(store));
     const res = await handle(req(authed()));
     expect(res.status).toBe(200);
     expect(store.inserts[0].executionId).toBe("manual:fixed-uuid");
@@ -118,7 +133,7 @@ describe("withJob", () => {
   });
 
   it("stores scheduledAt null for a garbage or missing ce-vssscheduledat", async () => {
-    const handle = withJob("t", okHandler, { guard: "none" }, makeDeps(store));
+    const handle = withJob("t", okHandler, { guard: "none", lock: "lock:t" }, makeDeps(store));
     await handle(req(authed({ "ce-id": "a", "ce-vssscheduledat": "not-a-date" })));
     await handle(req(authed({ "ce-id": "b" })));
     expect(store.inserts[0].scheduledAt).toBeNull();
@@ -130,7 +145,7 @@ describe("withJob", () => {
     const boom = vi.fn(async () => {
       throw new Error(`failed calling upstream with ${SECRET} attached`);
     });
-    const handle = withJob("t", boom, { guard: "none" }, makeDeps(store));
+    const handle = withJob("t", boom, { guard: "none", lock: "lock:t" }, makeDeps(store));
     const res = await handle(req(authed({ "ce-id": "exec-err" })));
     expect(res.status).toBe(500);
     const text = await res.text();
