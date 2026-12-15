@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobSchedule } from "@/lib/jobs/schedules";
-import { buildStatusView, type RunRow } from "./viewModel";
+import { buildAccessView, buildStatusView, type AccessRow, type RunRow } from "./viewModel";
 
 const schedules: JobSchedule[] = [
   { name: "heartbeat", job: "heartbeat", path: "/api/jobs/heartbeat", cron: "0 * * * *", guard: "none" },
@@ -94,5 +94,64 @@ describe("buildStatusView", () => {
     const json = JSON.stringify(buildStatusView([dirty], schedules));
     expect(json).not.toMatch(/execution|stats|error|manual:|tok_abc/i);
     expect(json).not.toMatch(/@/);
+  });
+});
+
+const acc = (over: Partial<AccessRow> & Pick<AccessRow, "kind">): AccessRow => ({
+  verdict: "go",
+  createdAt: at("2026-12-15T10:00:00Z"),
+  ...over,
+});
+
+describe("access panel view", () => {
+  it("returns the five kinds in ACCESS_KINDS order for shuffled input", () => {
+    const view = buildAccessView([acc({ kind: "schedules" }), acc({ kind: "alpaca" }), acc({ kind: "gemini" })]);
+    expect(view.map((a) => a.kind)).toEqual(["alpaca", "alpaca-news", "gmail", "gemini", "schedules"]);
+  });
+
+  it("shows not run for kinds without a row", () => {
+    const view = buildAccessView([acc({ kind: "gemini", verdict: "partial" })]);
+    expect(view.find((a) => a.kind === "gmail")).toEqual({
+      kind: "gmail",
+      verdict: "not run",
+      checkedAt: null,
+      checkedEt: null,
+      checkedIst: null,
+    });
+    expect(view.find((a) => a.kind === "gemini")?.verdict).toBe("partial");
+  });
+
+  it("keeps only the newest row per kind", () => {
+    const view = buildAccessView([
+      acc({ kind: "gmail", verdict: "no-go", createdAt: at("2026-12-15T09:00:00Z") }),
+      acc({ kind: "gmail", verdict: "go", createdAt: at("2026-12-15T11:00:00Z") }),
+      acc({ kind: "gmail", verdict: "partial", createdAt: at("2026-12-15T10:00:00Z") }),
+    ]);
+    const gmail = view.find((a) => a.kind === "gmail");
+    expect(gmail?.verdict).toBe("go");
+    expect(gmail?.checkedAt).toBe("2026-12-15T11:00:00.000Z");
+    expect(gmail?.checkedEt).toBe("2026-12-15 06:00 ET");
+    expect(gmail?.checkedIst).toBe("2026-12-15 16:30 IST");
+  });
+
+  it("ignores rows with an unknown kind or verdict", () => {
+    const view = buildAccessView([acc({ kind: "bogus" }), acc({ kind: "alpaca", verdict: "weird" })]);
+    expect(view.every((a) => a.verdict === "not run")).toBe(true);
+  });
+
+  it("never carries details, even when the input rows have them", () => {
+    const secretish = "detail-value-should-not-appear";
+    const rows = [{ ...acc({ kind: "alpaca" }), details: { note: secretish } }] as unknown as AccessRow[];
+    const view = buildStatusView([], schedules, rows);
+    const json = JSON.stringify(view);
+    expect(json).not.toContain(secretish);
+    expect(json).not.toContain("details");
+    expect(Object.keys(view.access[0]).sort()).toEqual(["checkedAt", "checkedEt", "checkedIst", "kind", "verdict"]);
+  });
+
+  it("buildStatusView returns access rows next to jobs", () => {
+    const view = buildStatusView([], schedules, [acc({ kind: "schedules" })]);
+    expect(view.access).toHaveLength(5);
+    expect(view.access[4].verdict).toBe("go");
   });
 });
