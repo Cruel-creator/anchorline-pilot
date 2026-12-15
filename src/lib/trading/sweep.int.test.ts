@@ -5,6 +5,7 @@ import { FakeBroker } from "../../../tests/fakeBroker";
 import {
   FROZEN,
   LIVE,
+  NOW_ISO,
   SESSIONS,
   SHADOW,
   activeRules,
@@ -15,6 +16,8 @@ import {
 import { closeDb, createScriptDb } from "@/db/client";
 import { fills, orders, riskDecisions, trades } from "@/db/tables";
 import { fixedClock } from "@/lib/clock";
+import { executeReconcileClose, runReconcileClose } from "./reconcileClose";
+import { executeTradeTick } from "./tradeTick";
 import { placeEntry, type OrderCtx, type PlaceEntryArgs } from "./orders";
 import { runExitSweep, type SweepDeps, type SweepStats } from "./sweep";
 import type { SwitchState } from "./switch";
@@ -54,7 +57,7 @@ function at(b: FakeBroker, iso: string, isOpen = true) {
 
 const ctxOf = (db: TestDb, b: FakeBroker, sw: SwitchState, iso: string): OrderCtx => ({ db, broker: b, sw, clock: fixedClock(iso), sleep: noSleep });
 
-async function entryArgs(db: TestDb, s: Awaited<ReturnType<typeof seedSignal>>, qty: number): Promise<PlaceEntryArgs> {
+async function entryArgs(db: TestDb, s: Awaited<ReturnType<typeof seedSignal>>, qty: number, symbol = "ZZTEST"): Promise<PlaceEntryArgs> {
   const [rd] = await db
     .insert(riskDecisions)
     .values({ signalId: s.signalId, intent: { kind: "entry", mode: "live" }, approved: true, adjustedQty: qty, ruleVersionId: s.rulesId })
@@ -63,7 +66,7 @@ async function entryArgs(db: TestDb, s: Awaited<ReturnType<typeof seedSignal>>, 
     signalId: s.signalId,
     newsItemId: s.newsItemId,
     alpacaNewsId: s.alpacaNewsId,
-    symbol: "ZZTEST",
+    symbol,
     qty,
     limitPrice: "50.25",
     riskDecisionId: rd.id,
@@ -85,11 +88,11 @@ interface Seeded {
 }
 
 /** A pending_entry trade with a submitted buy of `qty` shares at the fake (not yet filled). */
-async function seedPendingEntry(db: TestDb, i: number, qty = 10, entryIso = D_ENTRY): Promise<Seeded> {
-  const s = await seedSignal(db, { i });
-  const b = newBroker(entryIso);
+async function seedPendingEntry(db: TestDb, i: number, qty = 10, entryIso = D_ENTRY, symbol = "ZZTEST", broker?: FakeBroker): Promise<Seeded> {
+  const s = await seedSignal(db, { i, symbol });
+  const b = broker ?? newBroker(entryIso);
   b.fillPolicy = "none";
-  const r = await placeEntry(ctxOf(db, b, LIVE, entryIso), await entryArgs(db, s, qty));
+  const r = await placeEntry(ctxOf(db, b, LIVE, entryIso), await entryArgs(db, s, qty, symbol));
   expect(r.status).toBe("submitted");
   // The order row is created on the wall clock; the sync window keys off it, so pin it to the scenario time.
   await db.update(orders).set({ createdAt: new Date(entryIso) }).where(eq(orders.tradeId, r.tradeId));
@@ -103,9 +106,13 @@ async function runSync(db: TestDb, x: Seeded, iso: string): Promise<SyncStats> {
 }
 
 /** Seeds a filled entry and syncs it to an open trade. */
-async function seedOpenTrade(db: TestDb, i: number, opts: { qty?: number; entryIso?: string; px?: string } = {}): Promise<Seeded> {
+async function seedOpenTrade(
+  db: TestDb,
+  i: number,
+  opts: { qty?: number; entryIso?: string; px?: string; symbol?: string; broker?: FakeBroker } = {},
+): Promise<Seeded> {
   const entryIso = opts.entryIso ?? D_ENTRY;
-  const x = await seedPendingEntry(db, i, opts.qty ?? 10, entryIso);
+  const x = await seedPendingEntry(db, i, opts.qty ?? 10, entryIso, opts.symbol ?? "ZZTEST", opts.broker);
   x.b.fillOrder(x.buyAlpacaId, undefined, opts.px ?? "50.10");
   await runSync(db, x, entryIso);
   return x;
@@ -524,6 +531,101 @@ describe("exit sweep failure scenarios", () => {
       const stats = await sweep(db, x, "2026-12-22T20:30:00Z"); // entry day, 15:30 ET
       expect(stats.due).toBe(0);
       expect(x.b.count("submitOrder")).toBe(1);
+    });
+  });
+});
+
+
+describe("reconcile-close and the trade tick order", () => {
+  it("reconcile at 16:20 ET on the deadline day flags breach and throws EXIT_ALERTS; on the planned day it flags nothing", async () => {
+    await inRollbackTx(script, async (db) => {
+      const x = await seedOpenTrade(db, 241);
+      const { b } = x;
+      const writes = b.writeCalls;
+      const over = (iso: string) => ({ db, broker: b, sessions: SESSIONS, clock: fixedClock(iso), tradeIds: [x.tradeId] });
+      const ctx = { now: new Date(), deadline: AbortSignal.timeout(60_000) };
+
+      // Planned day, after the close: the position is late for its plan but not past its deadline.
+      const planned = await executeReconcileClose(ctx, over("2026-12-23T21:20:00Z"));
+      expect(planned.alerts).toEqual([]);
+      expect((await tradeOf(db, x.tradeId)).breach).toBe(false);
+      expect(planned.stats).toMatchObject({ still_open: 1, breach_flagged: 0, position_missing: 0 });
+      await expect(runReconcileClose(ctx, over("2026-12-23T21:20:00Z"))).resolves.toBeTruthy();
+
+      // Deadline day (early close 13:00 ET), 16:20 ET: still open after the deadline-day close.
+      await expect(runReconcileClose(ctx, over("2026-12-24T21:20:00Z"))).rejects.toThrow(/^EXIT_ALERTS: exit_overdue:ZZTEST/);
+      const t = await tradeOf(db, x.tradeId);
+      expect(t.breach).toBe(true);
+      expect(t.status).toBe("open");
+
+      // The flag is never cleared, even if a later run finds nothing to flag.
+      await db.update(trades).set({ status: "closed", qtyOpen: 0 }).where(eq(trades.id, x.tradeId));
+      expect((await tradeOf(db, x.tradeId)).breach).toBe(true);
+      expect(b.writeCalls).toBe(writes); // reconcile never writes to the broker
+    });
+  });
+
+  it("reconcile reports the day's closed trades with the P&L summed in Decimal, and the position and unattributed counts", async () => {
+    await inRollbackTx(script, async (db) => {
+      const x = await seedOpenTrade(db, 242);
+      const { b } = x;
+      b.fillPolicy = "immediate";
+      b.fillPrices.set("ZZTEST", "51.00");
+      await sweep(db, x, D_PLANNED_1505);
+      b.setPosition("STRAY", "5", "100"); // a broker position no trade explains
+      const run = await executeReconcileClose(
+        { now: new Date(), deadline: AbortSignal.timeout(60_000) },
+        { db, broker: b, sessions: SESSIONS, clock: fixedClock("2026-12-23T21:20:00Z"), tradeIds: [x.tradeId] },
+      );
+      expect(run.alerts).toEqual([]);
+      expect(Number(run.stats.closed_today)).toBeGreaterThanOrEqual(1);
+      expect(run.stats.unattributed_positions).toBe(1);
+      expect(String(run.stats.realized_pnl_today)).toMatch(/^-?\d+\.\d{6}$/);
+    });
+  });
+
+  it("a full trade tick runs sync, then the exit sweep, then the entry drain: the sell and cancel calls precede the buy submit", async () => {
+    await inRollbackTx(script, async (db) => {
+      const b = newBroker("2026-12-14T15:00:00Z");
+      b.setQuote("ZZEXIT", "50.00", "50.10");
+      b.setAsset("ZZEXIT");
+      // An open ZZEXIT position entered Monday the 14th: Wednesday the 16th is its deadline day (day 3).
+      const x = await seedOpenTrade(db, 243, { symbol: "ZZEXIT", entryIso: "2026-12-14T15:00:00Z", broker: b });
+      expect((await tradeOf(db, x.tradeId)).exitByDate).toBe("2026-12-16");
+      await b.submitOrder({ clientOrderId: "anc-zz-leftover-tick", symbol: "ZZEXIT", side: "buy", type: "limit", qty: 1, limitPrice: "40.00", timeInForce: "day" });
+      // A queued signal for another symbol is the entry to drain (positive id: only inside this rolled-back transaction).
+      const sig = await seedSignal(db, { i: 244, positive: true });
+      b.setQuote("ZZTEST", "49.95", "50.00");
+      b.setAsset("ZZTEST");
+      b.fillPolicy = "immediate";
+      b.fillPrices.set("ZZEXIT", "51.00");
+      at(b, NOW_ISO);
+      const from = b.calls.length;
+      const run = await executeTradeTick(
+        { now: new Date(NOW_ISO), deadline: AbortSignal.timeout(120_000) },
+        {
+          db: db as never,
+          broker: b,
+          sessions: SESSIONS,
+          clock: fixedClock(NOW_ISO),
+          sw: LIVE,
+          sleep: noSleep,
+          tradeIds: [x.tradeId],
+          drain: { signalIds: [sig.signalId] },
+        },
+      );
+      expect(run.alerts).toEqual([]);
+      expect(run.stats).toHaveProperty("sync");
+      expect(run.stats).toHaveProperty("exitSweep");
+      expect((run.stats.exitSweep as { closed: number }).closed).toBe(1);
+      expect((run.stats.drain as { placed: number }).placed).toBe(1);
+
+      const writes = b.calls
+        .slice(from)
+        .filter((c) => c.method === "cancelOrder" || c.method === "submitOrder")
+        .map((c) => (c.method === "cancelOrder" ? "cancel" : `${(c.args[0] as { side: string }).side}:${(c.args[0] as { symbol: string }).symbol}`));
+      expect(writes).toEqual(["cancel", "sell:ZZEXIT", "buy:ZZTEST"]);
+      expect((await tradeOf(db, x.tradeId)).status).toBe("closed");
     });
   });
 });

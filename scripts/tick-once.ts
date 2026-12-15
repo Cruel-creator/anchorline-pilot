@@ -1,9 +1,11 @@
 // Local one-shot runner for a job handler. Prints names, counts and booleans only: never an article body,
 // URL or key. Research mode runs ingest then judge. Trade mode runs the real trade tick with the entries
-// switch forced off and a read-only broker (shadow only); reconcile arrives in a later plan.
+// switch forced off and a read-only broker (shadow only). Reconcile runs the post-close reconcile with a
+// read-only broker. Neither mode can place or cancel an order.
 //
 //   npx tsx scripts/tick-once.ts --job research --limit 2
 //   npx tsx scripts/tick-once.ts --job trade
+//   npx tsx scripts/tick-once.ts --job reconcile
 import { existsSync } from "node:fs";
 import { inArray } from "drizzle-orm";
 import { closeDb, getDb } from "../src/db/client";
@@ -12,6 +14,7 @@ import { systemClock } from "../src/lib/clock";
 import { safeErrorText } from "../src/lib/redact";
 import { executeResearchTick } from "../src/lib/signals/researchTick";
 import { createAlpacaBroker } from "../src/lib/trading/broker";
+import { executeReconcileClose } from "../src/lib/trading/reconcileClose";
 import { loadActiveRules } from "../src/lib/trading/rules";
 import { decideSwitch } from "../src/lib/trading/switch";
 import { executeTradeTick } from "../src/lib/trading/tradeTick";
@@ -103,20 +106,42 @@ async function trade(): Promise<number> {
   return fails;
 }
 
+// Reconcile mode: the adapter is built with writes disallowed, so a write method would throw before any request.
+async function reconcile(): Promise<number> {
+  let fails = 0;
+  const run = await executeReconcileClose(
+    { now: new Date(), deadline: AbortSignal.timeout(280_000) },
+    { db: getDb(), broker: createAlpacaBroker({ writesAllowed: false }) },
+  );
+  const sync = run.stats.sync as { fills_inserted?: number } | undefined;
+  if (sync && typeof sync.fills_inserted === "number") console.log("PASS shadow-only");
+  else {
+    console.log("FAIL shadow-only reason=sync stats missing");
+    fails++;
+  }
+  for (const a of run.alerts) {
+    console.log(`FAIL ${a.split(":")[0]} reason=${a}`);
+    fails++;
+  }
+  console.log(`INFO reconcile stats=${JSON.stringify(run.stats)}`);
+  return fails;
+}
+
 async function main() {
   const job = arg("--job");
   if (!job || !(ALLOWED_JOBS as readonly string[]).includes(job)) {
     console.log(`FAIL job: --job must be one of ${ALLOWED_JOBS.join(", ")}`);
     process.exit(2);
   }
-  if (job === "reconcile") {
-    console.log(`FAIL job: ${job} mode is added in a later plan`);
-    process.exit(2);
-  }
   const limit = Number(arg("--limit") ?? "2");
   let fails = 1;
   try {
-    fails = job === "trade" ? await trade() : await research(Number.isFinite(limit) && limit > 0 ? limit : 2);
+    fails =
+      job === "trade"
+        ? await trade()
+        : job === "reconcile"
+          ? await reconcile()
+          : await research(Number.isFinite(limit) && limit > 0 ? limit : 2);
   } catch (err) {
     console.log(`FAIL ${job} reason=${safeErrorText(err)}`);
   } finally {
