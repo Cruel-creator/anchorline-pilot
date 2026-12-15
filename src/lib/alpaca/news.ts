@@ -36,7 +36,7 @@ export interface NewsSource {
       news(req: {
         start?: Date;
         end?: Date;
-        sort?: never;
+        sort?: "asc" | "desc";
         symbols?: string;
         limit?: number;
         includeContent?: boolean;
@@ -55,6 +55,8 @@ export interface FetchNewsOptions {
   /** Number of articles (with at least one symbol) to collect. */
   limit: number;
   includeContent?: boolean;
+  /** Alpaca sorts by updated time. Default unchanged (the API default, newest first). */
+  sort?: "asc" | "desc";
 }
 
 const MAX_PAGES = 20;
@@ -70,6 +72,7 @@ export async function fetchNews(alpaca: NewsSource, opts: FetchNewsOptions): Pro
       start: opts.start,
       end: opts.end,
       ...(opts.symbols && opts.symbols.length > 0 ? { symbols: opts.symbols.join(",") } : {}),
+      ...(opts.sort ? { sort: opts.sort } : {}),
       limit: PAGE_SIZE,
       includeContent: opts.includeContent ?? true,
       ...(pageToken ? { pageToken } : {}),
