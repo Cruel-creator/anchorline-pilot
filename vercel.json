@@ -12,6 +12,36 @@
       "timezone": "America/New_York",
       "path": "/api/jobs/research-tick",
       "requestMethod": "GET"
+    },
+    "trade-tick": {
+      "schedule": "*/15 9-15 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/trade-tick",
+      "requestMethod": "GET"
+    },
+    "reconcile-close": {
+      "schedule": "20 16 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/reconcile-close",
+      "requestMethod": "GET"
+    },
+    "post-close-wrap": {
+      "schedule": "45 16 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/post-close-wrap",
+      "requestMethod": "GET"
+    },
+    "daily-report": {
+      "schedule": "30 8 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/daily-report",
+      "requestMethod": "GET"
+    },
+    "daily-report-catchup": {
+      "schedule": "0 9 * * 1-5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/daily-report",
+      "requestMethod": "GET"
     }
   }
 }
