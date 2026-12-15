@@ -20,6 +20,7 @@
     "smoke:public": "node scripts/smoke-public.mjs",
     "gmail:auth": "tsx scripts/gmail-auth.ts",
     "spike:alpaca": "tsx scripts/spike-alpaca.ts",
+    "alpaca:configure": "tsx scripts/spike-alpaca.ts --ensure-config",
     "spike:gmail": "tsx scripts/spike-gmail.ts",
     "spike:gemini": "tsx scripts/spike-gemini.ts",
     "prepare": "git config core.hooksPath .githooks"
