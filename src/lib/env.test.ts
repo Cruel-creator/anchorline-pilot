@@ -49,6 +49,20 @@ describe("env sections", () => {
     expect(getCronEnv({ CRON_SECRET: GOOD_CRON }).CRON_SECRET).toBe(GOOD_CRON);
   });
 
+  it("rejects the vercel env pull [SENSITIVE] placeholder", () => {
+    const alpaca = { ALPACA_KEY_ID: "[SENSITIVE]", ALPACA_SECRET_KEY: "real-looking", ALPACA_BASE_URL: "https://paper-api.alpaca.markets" };
+    expect(() => getAlpacaEnv(alpaca)).toThrow(EnvError);
+    try {
+      getAlpacaEnv(alpaca);
+    } catch (err) {
+      expect((err as EnvError).missing).toEqual(["ALPACA_KEY_ID"]);
+    }
+    expect(() => getCronEnv({ CRON_SECRET: "[SENSITIVE]" })).toThrow(EnvError);
+    expect(
+      checkEnvSection("core", { ALPACA_KEY_ID: "[SENSITIVE]" }).find((r) => r.name === "ALPACA_KEY_ID")?.state,
+    ).toBe("invalid");
+  });
+
   it("applies model defaults", () => {
     const env = getGeminiEnv({ GEMINI_API_KEY: "x" });
     expect(env.CLASSIFIER_MODEL).toBe("gemini-3.5-flash-lite");

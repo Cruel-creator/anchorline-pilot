@@ -14,13 +14,19 @@ export class EnvError extends Error {
   }
 }
 
-const nonEmpty = z.string().min(1);
+// `vercel env pull` writes this placeholder for Sensitive values it cannot download.
+const VERCEL_PLACEHOLDER = "[SENSITIVE]";
+const notPlaceholder = (v: string) => v.trim() !== VERCEL_PLACEHOLDER;
+const placeholderMsg = { message: "is a vercel env pull placeholder, not a real value" };
+
+const nonEmpty = z.string().min(1).refine(notPlaceholder, placeholderMsg);
 const email = z.email();
 // CRON_SECRET: Vercel rejects values with whitespace/newlines; refuse them here too.
 const cronSecret = z
   .string()
   .min(16)
-  .refine((v) => !/\s/.test(v), { message: "must not contain whitespace" });
+  .refine((v) => !/\s/.test(v), { message: "must not contain whitespace" })
+  .refine(notPlaceholder, placeholderMsg);
 const publicUrl = z
   .url()
   .refine(
