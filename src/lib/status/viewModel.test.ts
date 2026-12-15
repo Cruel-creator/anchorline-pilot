@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import type { JobSchedule } from "@/lib/jobs/schedules";
+import { buildStatusView, type RunRow } from "./viewModel";
+
+const schedules: JobSchedule[] = [
+  { name: "heartbeat", job: "heartbeat", path: "/api/jobs/heartbeat", cron: "0 * * * *", guard: "none" },
+  { name: "news", job: "news", path: "/api/jobs/news", cron: "*/15 * * * *", guard: "none" },
+  { name: "report", job: "report", path: "/api/jobs/report", cron: "0 8 * * *", guard: "none" },
+];
+
+const at = (iso: string) => new Date(iso);
+const row = (over: Partial<RunRow> & Pick<RunRow, "job">): RunRow => ({
+  scheduleName: over.job,
+  status: "ok",
+  source: "schedule",
+  startedAt: at("2026-12-15T16:00:00Z"),
+  finishedAt: at("2026-12-15T16:00:02Z"),
+  ...over,
+});
+
+describe("buildStatusView", () => {
+  it("returns schedules in JOB_SCHEDULES order for shuffled rows and drops unscheduled jobs", () => {
+    const rows = [
+      row({ job: "report" }),
+      row({ job: "test:runner", scheduleName: null }),
+      row({ job: "heartbeat" }),
+      row({ job: "news" }),
+    ];
+    const view = buildStatusView(rows, schedules);
+    expect(view.jobs.map((j) => j.schedule)).toEqual(["heartbeat", "news", "report"]);
+    expect(JSON.stringify(view)).not.toContain("test:runner");
+    expect(view.tradingEnabled).toBe(false);
+  });
+
+  it("shows not-run-yet entries for schedules without rows", () => {
+    const view = buildStatusView([row({ job: "heartbeat" })], schedules);
+    expect(view.jobs[1]).toEqual({
+      schedule: "news",
+      status: null,
+      finishedAt: null,
+      finishedEt: null,
+      finishedIst: null,
+      source: null,
+    });
+  });
+
+  it("shows a manual row (null schedule_name) when it is newer than the scheduled row", () => {
+    const rows = [
+      row({ job: "heartbeat", status: "ok", startedAt: at("2026-12-15T16:00:00Z"), finishedAt: at("2026-12-15T16:00:01Z") }),
+      row({
+        job: "heartbeat",
+        scheduleName: null,
+        source: "manual",
+        status: "error",
+        startedAt: at("2026-12-15T16:30:00Z"),
+        finishedAt: at("2026-12-15T16:30:01Z"),
+      }),
+    ];
+    const hb = buildStatusView(rows, schedules).jobs[0];
+    expect(hb.source).toBe("manual");
+    expect(hb.status).toBe("error");
+  });
+
+  it("does not show an older manual row over a newer scheduled row", () => {
+    const rows = [
+      row({ job: "heartbeat", scheduleName: null, source: "manual", startedAt: at("2026-12-15T15:00:00Z") }),
+      row({ job: "heartbeat", startedAt: at("2026-12-15T16:00:00Z"), finishedAt: at("2026-12-15T16:00:02Z") }),
+    ];
+    const hb = buildStatusView(rows, schedules).jobs[0];
+    expect(hb.source).toBe("schedule");
+    expect(hb.finishedAt).toBe("2026-12-15T16:00:02.000Z");
+  });
+
+  it("formats finish times in New York and Kolkata", () => {
+    const hb = buildStatusView([row({ job: "heartbeat" })], schedules).jobs[0];
+    expect(hb.finishedEt).toBe("2026-12-15 11:00 ET");
+    expect(hb.finishedIst).toBe("2026-12-15 21:30 IST");
+  });
+
+  it("reports a running row with no finish time", () => {
+    const hb = buildStatusView([row({ job: "heartbeat", status: "running", finishedAt: null })], schedules).jobs[0];
+    expect(hb.status).toBe("running");
+    expect(hb.finishedAt).toBeNull();
+    expect(hb.finishedEt).toBeNull();
+  });
+
+  it("never serialises execution_id, stats, error or an email address, even when rows carry them", () => {
+    const dirty = {
+      ...row({ job: "heartbeat" }),
+      executionId: "manual:3f2c7b9e-0000-0000-0000-000000000000",
+      stats: { secret: "tok_abc" },
+      error: "boom for owner@example.com",
+    } as unknown as RunRow;
+    const json = JSON.stringify(buildStatusView([dirty], schedules));
+    expect(json).not.toMatch(/execution|stats|error|manual:|tok_abc/i);
+    expect(json).not.toMatch(/@/);
+  });
+});
