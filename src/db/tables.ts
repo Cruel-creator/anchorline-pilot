@@ -4,3 +4,4 @@ export * from "./schema/research";
 export * from "./schema/execution";
 export * from "./schema/reporting";
 export * from "./schema/rules";
+export * from "./schema/comms";
