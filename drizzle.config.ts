@@ -17,7 +17,8 @@ if (!url) {
 
 export default defineConfig({
   dialect: "postgresql",
-  schema: "./src/db/schema",
+  // The barrel, not the directory: drizzle-kit would otherwise import schema.test.ts (vitest) as schema.
+  schema: "./src/db/tables.ts",
   out: "./drizzle",
   dbCredentials: { url },
 });

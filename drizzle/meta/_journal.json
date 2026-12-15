@@ -15,6 +15,13 @@
       "when": 1797351588204,
       "tag": "0001_traceability",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797351911858,
+      "tag": "0002_fnd07_rest",
+      "breakpoints": true
     }
   ]
 }

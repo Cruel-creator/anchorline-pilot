@@ -1,10 +1,15 @@
 // Database verification registry (FND-07). Each flag is a named check; later plans add flags
 // to CHECKS without restructuring. Prints PASS/FAIL lines, never a connection string or secret.
 //   npm run db:verify -- --schema
-import { existsSync } from "node:fs";
-import type { Pool, PoolClient } from "pg";
+//   npm run db:verify -- --fresh                       (from-zero migration in a throwaway database)
+//   npm run db:verify -- --fresh --fresh-db <name>     (use a database the user created; never dropped)
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { Pool, type PoolClient } from "pg";
 import { createScriptDb } from "../src/db/client";
-import { safeErrorText } from "../src/lib/redact";
+import { getDbEnv } from "../src/lib/env";
+import { redactSecrets, safeErrorText } from "../src/lib/redact";
 
 if (existsSync(".env.local")) {
   try {
@@ -14,9 +19,14 @@ if (existsSync(".env.local")) {
   }
 }
 
-// Tables expected in the main database so far (job_runs from 01-04, the rest from 01-06).
+// The 22 FND-07 tables (job_runs from 01-04, the rest from 01-06).
 export const SCHEMA_TABLES: string[] = [
   "job_runs",
+  "locks",
+  "cursors",
+  "access_checks",
+  "trading_calendar",
+  "system_flags",
   "news_items",
   "judgements",
   "signals",
@@ -25,7 +35,14 @@ export const SCHEMA_TABLES: string[] = [
   "orders",
   "fills",
   "rule_versions",
+  "source_trust",
+  "trust_events",
+  "emails",
+  "reports",
   "llm_usage",
+  "equity_snapshots",
+  "daily_snapshots",
+  "families",
 ];
 
 interface Probe {
@@ -142,6 +159,13 @@ export const PROBES: Probe[] = [
     },
   },
   {
+    name: "access-checks-kind-check",
+    expectCode: "23514",
+    run: async (c) => {
+      await c.query(`insert into access_checks (kind, verdict) values ('bogus', 'go')`);
+    },
+  },
+  {
     name: "rule-versions-append-only",
     expectCode: "P0001",
     expectMessage: "append-only",
@@ -163,13 +187,13 @@ function fail(line: string) {
   console.log(`FAIL ${line}`);
 }
 
-async function checkTables(pool: Pool, tables: string[]): Promise<string[]> {
+async function checkTables(pool: Pick<Pool, "query">, tables: string[]): Promise<string[]> {
   const res = await pool.query(`select table_name from information_schema.tables where table_schema = 'public'`);
   const have = new Set(res.rows.map((r) => r.table_name as string));
   return tables.filter((t) => !have.has(t));
 }
 
-async function count(pool: Pool, table: string): Promise<number> {
+async function count(pool: Pick<Pool, "query">, table: string): Promise<number> {
   const r = await pool.query(`select count(*)::int as n from ${table}`);
   return r.rows[0].n as number;
 }
@@ -224,9 +248,97 @@ async function schemaCheck(pool: Pool) {
   }
 }
 
+
+function lastLines(text: string, n: number): string[] {
+  return text
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    .split(/[\r\n]+/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/applying migrations/.test(l))
+    .slice(-n);
+}
+
+/** From-zero proof: migrate an empty database with the committed SQL, then re-check tables and probes. */
+async function freshCheck(admin: Pool) {
+  const args = process.argv.slice(2);
+  const given = args.indexOf("--fresh-db") >= 0 ? args[args.indexOf("--fresh-db") + 1] : undefined;
+  if (given !== undefined && !/^[a-z0-9_]{1,63}$/.test(given)) {
+    fail("fresh-db-name invalid (use lowercase letters, digits, underscore)");
+    return;
+  }
+  const created = given === undefined;
+  const dbName = given ?? `anchorline_fresh_${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`;
+
+  if (created) {
+    try {
+      await admin.query(`CREATE DATABASE "${dbName}"`);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? "unknown";
+      fail(`fresh-db-create code=${code}`);
+      if (code !== "42501") console.log(safeErrorText(err));
+      return;
+    }
+  }
+
+  // The fresh URL exists only in memory and in the child process environment.
+  const freshUrl = new URL(getDbEnv().DATABASE_URL_UNPOOLED!);
+  freshUrl.pathname = `/${dbName}`;
+  const freshUrlText = freshUrl.toString();
+  let freshPool: Pool | undefined;
+  try {
+    const kitDir = path.join(process.cwd(), "node_modules", "drizzle-kit");
+    const kitPkg = JSON.parse(readFileSync(path.join(kitDir, "package.json"), "utf8")) as { bin: string | Record<string, string> };
+    const bin = typeof kitPkg.bin === "string" ? kitPkg.bin : kitPkg.bin["drizzle-kit"];
+    const child = spawnSync(process.execPath, [path.join(kitDir, bin), "migrate"], {
+      env: { ...process.env, DRIZZLE_MIGRATE_URL: freshUrlText },
+      encoding: "utf8",
+      timeout: 240_000,
+    });
+    const out = redactSecrets(`${child.stdout ?? ""}\n${child.stderr ?? ""}`).split(freshUrlText).join("[fresh-url]");
+    console.log(`drizzle-kit migrate exit=${child.status}`);
+    for (const line of lastLines(out, 3)) console.log(`  ${line}`);
+    if (child.status !== 0) {
+      fail("fresh-migrate");
+      return;
+    }
+    pass("fresh-migrate");
+
+    freshPool = new Pool({ connectionString: freshUrlText, max: 2 });
+    const missing = await checkTables(freshPool, SCHEMA_TABLES);
+    const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: unknown[] };
+    const applied = await count(freshPool, "drizzle.__drizzle_migrations");
+    if (missing.length === 0 && applied === journal.entries.length) {
+      pass(`fresh-tables tables=${SCHEMA_TABLES.length} migrations=${applied}`);
+    } else {
+      fail(`fresh-tables missing=${missing.join(",") || "none"} migrations=${applied}/${journal.entries.length}`);
+    }
+
+    const results = await runProbes(freshPool);
+    const bad = results.filter((r) => !r.ok);
+    if (bad.length === 0) pass(`fresh-probes probes=${results.length}`);
+    else for (const r of bad) fail(`fresh-probe:${r.name} got=${r.got}`);
+  } catch (err) {
+    fail(`fresh-error ${safeErrorText(err)}`);
+  } finally {
+    if (freshPool) await freshPool.end().catch(() => undefined);
+    // Only a database this run created is ever dropped.
+    if (created) {
+      try {
+        await admin.query(`DROP DATABASE "${dbName}" WITH (FORCE)`);
+        pass("fresh-dropped");
+      } catch (err) {
+        fail(`fresh-dropped ${safeErrorText(err)} (drop ${dbName} manually in the Neon console)`);
+      }
+    } else {
+      console.log(`note: ${dbName} was supplied by the user and not dropped`);
+    }
+  }
+}
+
 // Registry: flag name -> check. Plans 01-08 (--job-runs) and 01-14 (--all-jobs) add entries here.
 const CHECKS: Record<string, (pool: Pool) => Promise<void>> = {
   "--schema": schemaCheck,
+  "--fresh": freshCheck,
 };
 
 async function main() {
