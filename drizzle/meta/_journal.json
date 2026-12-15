@@ -36,6 +36,13 @@
       "when": 1797366639481,
       "tag": "0004_trade_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797370638215,
+      "tag": "0005_reports_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { llmUsage } from "./reporting";
 import { ruleVersions } from "./rules";
 
@@ -49,11 +49,14 @@ export const reports = pgTable(
     llmUsageId: uuid("llm_usage_id").references(() => llmUsage.id),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    sendAttempts: integer("send_attempts").notNull().default(0),
+    lastError: text("last_error"),
   },
   (t) => [
     uniqueIndex("reports_report_date_kind_uq").on(t.reportDate, t.kind),
     index("reports_llm_usage_id_idx").on(t.llmUsageId),
     check("reports_kind_ck", sql`${t.kind} in ('pre_open','post_close_wrap')`),
-    check("reports_status_ck", sql`${t.status} in ('building','sending','sent','failed')`),
+    check("reports_status_ck", sql`${t.status} in ('building','ready','sending','sent','skipped_unconfigured','failed')`),
   ],
 );
