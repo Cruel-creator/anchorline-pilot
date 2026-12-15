@@ -179,6 +179,75 @@ describe("daily report on Neon (rolled back)", () => {
   });
 });
 
+describe("report sections on Neon (rolled back)", () => {
+  it("builds open, earlier, totals, rule changes and activity from seeded rows", async () => {
+    await inRollbackTx(script, async (tx) => {
+      // In the window (opens 2026-11-02T14:30Z): bought and still open, day 2 of 3 on the report date.
+      await seedTrade(tx, { i: 11, status: "open", entryAt: "2026-11-02T15:10:00Z", qtyOpen: 10 });
+      // Closed before the window: an earlier outcome, win of 20.
+      await seedTrade(tx, {
+        i: 12,
+        status: "closed",
+        entryAt: "2026-10-27T15:00:00Z",
+        exitAt: "2026-10-29T19:00:00Z",
+        avgExit: "52.000000",
+        pnl: "20.000000",
+        pnlPct: "0.040000",
+        exitReason: "time",
+      });
+      // Closed inside the window: sold.
+      await seedTrade(tx, {
+        i: 13,
+        status: "closed",
+        entryAt: "2026-10-29T15:00:00Z",
+        exitAt: "2026-11-02T19:30:00Z",
+        avgExit: "49.000000",
+        pnl: "-10.000000",
+        pnlPct: "-0.020000",
+        exitReason: "deadline",
+        fetchedAt: "2026-10-29T15:00:00Z",
+      });
+      const out = await runDailyReport(
+        { now: NOW },
+        { db: asDb(tx), reader: reader({ positions: [{ symbol: "ZZTEST", qty: "10", marketValue: "520.00" }] }), sessions: SESSIONS, baseUrl: BASE, includeTestRows: true },
+      );
+      expect(out).toMatchObject({ outcome: "built", bought: 1, sold: 1, open: 1 });
+      const row = await loadReportRow(asDb(tx), SESSION_DATE);
+      const f = ReportFactsSchema.parse(row?.factPack);
+      expect(f.open).toHaveLength(1);
+      expect(f.open[0]).toMatchObject({ dayK: 2, dayN: 3, marketValue: "520.00", unrealizedPnl: "20.00" });
+      expect(f.earlier).toHaveLength(1);
+      expect(f.earlier[0]).toMatchObject({ pnl: "20.00", exitReason: "time" });
+      expect(f.sold).toHaveLength(1);
+      expect(f.sold[0]).toMatchObject({ pnl: "-10.00", exitReason: "deadline" });
+      expect(f.closedTotals).toEqual({ completedTrades: 2, wins: 1, realizedPnlTotal: "10.00" });
+      expect(f.ruleChanges).toEqual([]);
+      // Research rows created in the window: the open trade's news item only (11); 12 and 13 were fetched earlier.
+      expect(f.activity).toEqual({ articlesStored: 1, judgements: 1, buyJudgements: 1, signalsQueued: 1 });
+      expect(row?.bodyText).toContain("Day 2 of 3");
+    });
+  });
+
+  it("excludes test rows unless asked", async () => {
+    await inRollbackTx(script, async (tx) => {
+      await seedTrade(tx, { i: 21, status: "open", entryAt: "2026-11-02T15:10:00Z", qtyOpen: 10 });
+      await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE });
+      const f = ReportFactsSchema.parse((await loadReportRow(asDb(tx), SESSION_DATE))?.factPack);
+      expect(f.bought).toHaveLength(0);
+      expect(f.open).toHaveLength(0);
+      expect(f.activity.articlesStored).toBe(0);
+    });
+  });
+
+  it("a quiet window says so", async () => {
+    await inRollbackTx(script, async (tx) => {
+      await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE });
+      const row = await loadReportRow(asDb(tx), SESSION_DATE);
+      expect(row?.bodyText).toContain("No trades were opened or closed since the previous session's open");
+    });
+  });
+});
+
 describe("concurrent builds on Neon (committed rows, cleaned up in afterAll)", () => {
   it("two parallel builds for one date leave one row and exactly one built outcome", async () => {
     const sessions = buildFixtureSessions("2026-10-26", "2026-11-30").map(toSession);

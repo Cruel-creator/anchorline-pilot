@@ -336,6 +336,34 @@ async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/** Pure account maths over a snapshot (D-13): pnl against the 100,000 start and the return as a fraction, in Decimal. */
+export function accountFacts(snapshot: AccountSnapshot): NonNullable<ReportFacts["account"]> {
+  const equity = new D(snapshot.equity);
+  const pnl = equity.minus(STARTING_NAV);
+  return {
+    equity: snapshot.equity,
+    cash: snapshot.cash,
+    startingNav: STARTING_NAV,
+    pnlVsStart: pnl.toFixed(2),
+    returnPct: pnl.div(STARTING_NAV).toFixed(6),
+    openPositions: snapshot.positions.length,
+    asOf: snapshot.asOf.toISOString(),
+  };
+}
+
+/** Reads the account through the port; any failure gives a null account and a degraded marker, never a throw (D-14). */
+export async function readAccountFacts(
+  reader: AccountReader,
+): Promise<{ snapshot: AccountSnapshot | null; account: ReportFacts["account"]; degraded: string[] }> {
+  try {
+    const snapshot = await withTimeout(reader.getAccountSnapshot(), ACCOUNT_READ_TIMEOUT_MS);
+    if (!new D(snapshot.equity).isFinite() || !new D(snapshot.cash).isFinite()) throw new Error("ACCOUNT_INVALID");
+    return { snapshot, account: accountFacts(snapshot), degraded: [] };
+  } catch {
+    return { snapshot: null, account: null, degraded: ["account"] };
+  }
+}
+
 export async function buildReportFacts(deps: FactsDeps, opts: FactsOpts): Promise<ReportFacts> {
   const { db, reader, sessions, now } = deps;
   const include = opts.includeTestRows === true;
@@ -349,29 +377,8 @@ export async function buildReportFacts(deps: FactsDeps, opts: FactsOpts): Promis
   const asOf = today && today.closeUtc.getTime() < now.getTime() ? today.closeUtc : now;
   const degraded: string[] = [];
 
-  let snapshot: AccountSnapshot | null = null;
-  try {
-    snapshot = await withTimeout(reader.getAccountSnapshot(), ACCOUNT_READ_TIMEOUT_MS);
-    if (!new D(snapshot.equity).isFinite() || !new D(snapshot.cash).isFinite()) throw new Error("ACCOUNT_INVALID");
-  } catch {
-    snapshot = null;
-    degraded.push("account");
-  }
-
-  let account: ReportFacts["account"] = null;
-  if (snapshot) {
-    const equity = new D(snapshot.equity);
-    const pnl = equity.minus(STARTING_NAV);
-    account = {
-      equity: snapshot.equity,
-      cash: snapshot.cash,
-      startingNav: STARTING_NAV,
-      pnlVsStart: pnl.toFixed(2),
-      returnPct: pnl.div(STARTING_NAV).toFixed(6),
-      openPositions: snapshot.positions.length,
-      asOf: snapshot.asOf.toISOString(),
-    };
-  }
+  const { snapshot, account, degraded: accountDegraded } = await readAccountFacts(reader);
+  degraded.push(...accountDegraded);
 
   const inWindow = (col: AnyPgColumn) => and(gte(col, windowStart), lte(col, asOf));
 
