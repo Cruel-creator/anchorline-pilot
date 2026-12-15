@@ -29,6 +29,13 @@
       "when": 1797356636299,
       "tag": "0003_seed_rule_v1",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797366639481,
+      "tag": "0004_trade_columns",
+      "breakpoints": true
     }
   ]
 }

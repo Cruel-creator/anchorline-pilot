@@ -79,6 +79,12 @@ export const trades = pgTable(
     rationale: text("rationale").notNull(),
     headline: text("headline"),
     url: text("url"),
+    // Trace columns (D-26). Nullable so the Phase 1 db-verify probes that insert minimal trades keep
+    // passing; the application always fills them and plan 02-04 asserts it.
+    source: text("source"),
+    scoreComponents: jsonb("score_components"),
+    gateResults: jsonb("gate_results"),
+    plannedExitDate: date("planned_exit_date"),
     ruleVersionId: uuid("rule_version_id").references(() => ruleVersions.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

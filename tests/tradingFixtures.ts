@@ -37,11 +37,13 @@ export const activeRules = (db: TestDb) => loadActiveRules(db, NOW);
 
 export async function seedSignal(
   db: TestDb,
-  opts: { i: number; symbol?: string; score?: string; ageMinutes?: number; status?: string },
+  opts: { i: number; symbol?: string; score?: string; ageMinutes?: number; status?: string; positive?: boolean },
 ) {
   const symbol = opts.symbol ?? "ZZTEST";
   const rules = await activeRules(db);
-  const alpacaNewsId = -9_200_000 - opts.i;
+  // Negative ids are never drained in production (D-24). A positive id is only used inside a transaction that
+  // is rolled back (so it is never visible to the production drain) to exercise the live drain path.
+  const alpacaNewsId = opts.positive ? 900_000_000 + opts.i : -9_200_000 - opts.i;
   const [news] = await db
     .insert(newsItems)
     .values({

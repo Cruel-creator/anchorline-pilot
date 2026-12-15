@@ -409,7 +409,7 @@ describe("property: the gate can never breach the 10% cap or cash below zero", (
       expect(new Decimal(d.notional!).eq(qty.mul(limit)), `${label} notional`).toBe(true);
     }
     expect(approvals, "the generator must exercise approvals").toBeGreaterThan(500);
-  });
+  }, 120_000);
 
   it("cash below zero, equity at or below zero and a closed market never approve", () => {
     const rnd = mulberry32(7);

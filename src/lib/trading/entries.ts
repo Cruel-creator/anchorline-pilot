@@ -7,6 +7,7 @@ import { safeErrorText } from "@/lib/redact";
 import type { BrokerPort } from "./broker";
 import { evaluateEntry, snapshotDigest, type Decision, type Snapshot } from "./risk";
 import type { ActiveRules } from "./rules";
+import { placeEntry, type PlaceResult } from "./orders";
 import type { SwitchState } from "./switch";
 
 // Entry drain (RISK-01, D-13, D-18). Reads queued signals, evaluates each with the one gate, stores the
@@ -96,6 +97,9 @@ export interface DrainStats {
   retryable_skipped: number;
   infra_errors: number;
   placed: number;
+  already_placed: number;
+  broker_rejected: number;
+  intent_pending: number;
   placement_errors: number;
   alerts: string[];
 }
@@ -111,6 +115,9 @@ function newStats(sw: SwitchState): DrainStats {
     retryable_skipped: 0,
     infra_errors: 0,
     placed: 0,
+    already_placed: 0,
+    broker_rejected: 0,
+    intent_pending: 0,
     placement_errors: 0,
     alerts: [],
   };
@@ -223,7 +230,7 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
     if (!live) continue; // shadow: the decision row is the whole record; the signal stays queued
 
     try {
-      await placeApprovedEntry(deps, {
+      const result = await placeApprovedEntry(deps, {
         signal,
         news,
         judgement,
@@ -233,7 +240,11 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
         equity: candidateSnap.account.equity,
         cash: candidateSnap.account.cash,
       });
-      stats.placed += 1;
+      if (result.status === "submitted" || result.status === "adopted") stats.placed += 1;
+      else if (result.status === "already_placed") stats.already_placed += 1;
+      else if (result.status === "rejected") stats.broker_rejected += 1;
+      else stats.intent_pending += 1;
+      // The next candidate must see the new working order and the reduced cash.
       snap = await buildSnapshot({ db, broker, now, sessions });
     } catch (err) {
       stats.placement_errors += 1;
@@ -255,7 +266,44 @@ export interface ApprovedEntry {
   cash: string;
 }
 
-// Replaced by the order module call in task 3.
-async function placeApprovedEntry(_deps: DrainDeps, _entry: ApprovedEntry): Promise<void> {
-  throw new Error("LIVE_PLACEMENT_NOT_IMPLEMENTED");
+async function placeApprovedEntry(deps: DrainDeps, e: ApprovedEntry): Promise<PlaceResult> {
+  const { signal, news, judgement, decision } = e;
+  const symbol = signal.symbol.toUpperCase();
+  return placeEntry(
+    { db: deps.db, broker: deps.broker, sw: deps.sw, clock: deps.clock, ...(deps.sleep ? { sleep: deps.sleep } : {}) },
+    {
+      signalId: signal.id,
+      newsItemId: news.id,
+      alpacaNewsId: news.alpacaNewsId,
+      symbol,
+      qty: decision.qty,
+      limitPrice: decision.limitPrice ?? "",
+      riskDecisionId: e.riskDecisionId,
+      ruleVersionId: deps.rules.id,
+      headline: news.headline,
+      url: news.url,
+      source: news.source,
+      rationale: signal.rationale ?? judgement.reason ?? "",
+      scoreComponents: {
+        conviction: signal.conviction,
+        trust_multiplier: signal.trustMultiplierUsed,
+        score: signal.score,
+        threshold: signal.thresholdUsed,
+        catalyst_type: judgement.catalystType,
+        judgement_id: judgement.id,
+        model: judgement.model,
+        prompt_version: judgement.promptVersion,
+      },
+      gateResults: {
+        checks: e.checks,
+        sizing: {
+          equity: e.equity,
+          cash: e.cash,
+          qty: decision.qty,
+          limit_price: decision.limitPrice,
+          notional: decision.notional,
+        },
+      },
+    },
+  );
 }

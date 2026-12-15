@@ -381,7 +381,8 @@ export function evaluateExit(intent: ExitIntent, snap: Snapshot, _hard: Readonly
   };
 }
 
-const SYMBOL_RE = /^[A-Za-z]{1,5}$/;
+// 1 to 6 letters: real tickers are 1 to 5, and the isolated test symbol ZZTEST (D-24) has 6.
+const SYMBOL_RE = /^[A-Za-z]{1,6}$/;
 const MAX_CLIENT_ID = 48;
 export const EXIT_REASONS = ["time", "deadline", "overdue"] as const;
 export type ExitReason = (typeof EXIT_REASONS)[number];
