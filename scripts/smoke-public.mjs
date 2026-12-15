@@ -1,13 +1,14 @@
 // Logged-out HTTP smoke checks (no dependencies).
 //
 // Usage:
-//   node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes]
-//   node scripts/smoke-public.mjs [--url <base>] [--wait-sha] [--heartbeat] [--routes]
+//   node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access]
+//   node scripts/smoke-public.mjs [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access]
 //     --url        base URL (default: PUBLIC_BASE_URL from .env.local)
 //     --wait-sha   poll / every 15 s (up to 480 s) until data-build-sha equals HEAD
 //     --heartbeat  GET /api/jobs/heartbeat with the CRON_SECRET bearer, expect 200 + status ok,
 //                  then GET / and expect the heartbeat row (ok, finished within 10 minutes)
 //     --routes     every schedule path in vercel.json answers 401 with no bearer and a wrong bearer
+//     --access     the Access checks panel lists all five kinds and the schedules verdict is go or partial
 //     --local      build a local `next start` first (needs `npm run build`); --heartbeat and --routes
 //                  then run against that local server (needs DATABASE_URL and CRON_SECRET in .env.local)
 //
@@ -103,7 +104,7 @@ function stopChild(child) {
   }
 }
 
-/** @param {number} port @param {{ heartbeat: boolean, routes: boolean }} extra @returns {Promise<boolean>} */
+/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean }} extra @returns {Promise<boolean>} */
 async function runLocal(port, extra) {
   if (!existsSync(".next/BUILD_ID")) {
     console.log("FAIL build-present .next/BUILD_ID missing (run npm run build)");
@@ -141,6 +142,7 @@ async function runLocal(port, extra) {
     const base = `http://127.0.0.1:${port}`;
     if (extra.heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (extra.routes) ok = (await runRoutes(base)) && ok;
+    if (extra.access) ok = (await runAccess(base)) && ok;
   } finally {
     stopChild(child);
   }
@@ -258,6 +260,45 @@ async function checkHeartbeatRowVisible(base) {
   return true;
 }
 
+const ACCESS_KINDS = ["alpaca", "alpaca-news", "gmail", "gemini", "schedules"];
+
+/** @param {string} html @returns {Record<string, string>} data-verdict per data-access-kind item */
+function parseAccessItems(html) {
+  /** @type {Record<string, string>} */
+  const items = {};
+  for (const tag of html.matchAll(/<li\b[^>]*\bdata-access-kind="([^"]*)"[^>]*>/g)) {
+    const verdict = /\bdata-verdict="([^"]*)"/.exec(tag[0]);
+    items[tag[1]] = verdict ? verdict[1] : "";
+  }
+  return items;
+}
+
+/** @param {string} base @returns {Promise<boolean>} */
+async function runAccess(base) {
+  const snap = await fetchSnapshot(`${base.replace(/\/+$/, "")}/`);
+  if (snap === null) {
+    console.log("FAIL access-panel page request failed");
+    return false;
+  }
+  const items = parseAccessItems(snap.body);
+  const missing = ACCESS_KINDS.filter((k) => !(k in items));
+  let ok = true;
+  if (missing.length === 0) {
+    console.log("PASS access-panel");
+  } else {
+    console.log(`FAIL access-panel missing kinds: ${missing.join(", ")}`);
+    ok = false;
+  }
+  const v = items.schedules;
+  if (v === "go" || v === "partial") {
+    console.log(`PASS schedules-verdict ${v}`);
+  } else {
+    console.log(`FAIL schedules-verdict data-verdict is "${v ?? "absent"}", expected go or partial`);
+    ok = false;
+  }
+  return ok;
+}
+
 /** @returns {string[]} schedule paths declared in vercel.json */
 function schedulePaths() {
   const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
@@ -310,14 +351,15 @@ async function main() {
   const argv = process.argv.slice(2);
   const heartbeat = argv.includes("--heartbeat");
   const routes = argv.includes("--routes");
+  const access = argv.includes("--access");
   if (argv.includes("--local")) {
     const port = Number(argValue(argv, "--port") ?? "3100");
     if (heartbeat || routes) loadLocalEnv();
-    const ok = await runLocal(port, { heartbeat, routes });
+    const ok = await runLocal(port, { heartbeat, routes, access });
     process.exit(ok ? 0 : 1);
   }
   const waitSha = argv.includes("--wait-sha");
-  if (argv.includes("--url") || waitSha || heartbeat || routes) {
+  if (argv.includes("--url") || waitSha || heartbeat || routes || access) {
     loadLocalEnv();
     const base = argValue(argv, "--url") ?? process.env.PUBLIC_BASE_URL;
     if (!base) {
@@ -327,10 +369,11 @@ async function main() {
     let ok = await runRemote(base, waitSha);
     if (heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (routes) ok = (await runRoutes(base)) && ok;
+    if (access) ok = (await runAccess(base)) && ok;
     process.exit(ok ? 0 : 1);
   }
   console.log(
-    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] | [--url <base>] [--wait-sha] [--heartbeat] [--routes]",
+    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access]",
   );
   process.exit(1);
 }

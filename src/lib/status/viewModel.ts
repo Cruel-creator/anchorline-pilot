@@ -2,7 +2,8 @@ import { format } from "date-fns";
 import { tz } from "@date-fns/tz";
 import { desc } from "drizzle-orm";
 import type { getDb } from "@/db/client";
-import { jobRuns } from "@/db/schema/ops";
+import { accessChecks, jobRuns } from "@/db/schema/ops";
+import { ACCESS_KINDS, type AccessKind, type AccessVerdict } from "@/lib/access/record";
 import type { JobSchedule } from "@/lib/jobs/schedules";
 
 // Whitelisted view model for the public status page (D-13). Only the fields
@@ -18,9 +19,26 @@ export type RunRow = {
   finishedAt: Date | null;
 };
 
+/** Whitelisted access_checks columns: details is never selected. */
+export type AccessRow = {
+  kind: string;
+  verdict: string;
+  createdAt: Date;
+};
+
 export interface StatusSource {
   latestRuns(): Promise<RunRow[]>;
+  latestAccessChecks(): Promise<AccessRow[]>;
 }
+
+export type AccessHealth = {
+  kind: AccessKind;
+  verdict: AccessVerdict | "not run";
+  /** ISO-8601 UTC, null when not run. */
+  checkedAt: string | null;
+  checkedEt: string | null;
+  checkedIst: string | null;
+};
 
 export type JobHealth = {
   /** Schedule name (permanent identifier from JOB_SCHEDULES). */
@@ -34,7 +52,7 @@ export type JobHealth = {
   source: string | null;
 };
 
-export type StatusView = { jobs: JobHealth[]; tradingEnabled: false };
+export type StatusView = { jobs: JobHealth[]; access: AccessHealth[]; tradingEnabled: false };
 
 const ET = "America/New_York";
 const IST = "Asia/Kolkata";
@@ -55,6 +73,16 @@ export function createDbStatusSource(db: ReturnType<typeof getDb>): StatusSource
         .from(jobRuns)
         .orderBy(jobRuns.job, jobRuns.scheduleName, desc(jobRuns.startedAt));
     },
+    async latestAccessChecks() {
+      return db
+        .selectDistinctOn([accessChecks.kind], {
+          kind: accessChecks.kind,
+          verdict: accessChecks.verdict,
+          createdAt: accessChecks.createdAt,
+        })
+        .from(accessChecks)
+        .orderBy(accessChecks.kind, desc(accessChecks.createdAt));
+    },
   };
 }
 
@@ -64,7 +92,11 @@ export function createDbStatusSource(db: ReturnType<typeof getDb>): StatusSource
  * null (manual runs). The newest matching row wins. Rows for unscheduled jobs
  * (test:*, etc.) are dropped.
  */
-export function buildStatusView(rows: readonly RunRow[], schedules: readonly JobSchedule[]): StatusView {
+export function buildStatusView(
+  rows: readonly RunRow[],
+  schedules: readonly JobSchedule[],
+  accessRows: readonly AccessRow[] = [],
+): StatusView {
   const jobs = schedules.map((s): JobHealth => {
     let best: RunRow | null = null;
     for (const row of rows) {
@@ -85,5 +117,27 @@ export function buildStatusView(rows: readonly RunRow[], schedules: readonly Job
       source: best.source,
     };
   });
-  return { jobs, tradingEnabled: false };
+  return { jobs, access: buildAccessView(accessRows), tradingEnabled: false };
+}
+
+const VERDICTS: readonly string[] = ["go", "no-go", "partial"];
+
+/** Pure: one entry per ACCESS_KINDS item in fixed order; newest row per kind; "not run" when none. */
+export function buildAccessView(rows: readonly AccessRow[]): AccessHealth[] {
+  return ACCESS_KINDS.map((kind): AccessHealth => {
+    let best: AccessRow | null = null;
+    for (const row of rows) {
+      if (row.kind !== kind || !VERDICTS.includes(row.verdict)) continue;
+      if (best === null || row.createdAt.getTime() > best.createdAt.getTime()) best = row;
+    }
+    if (best === null) return { kind, verdict: "not run", checkedAt: null, checkedEt: null, checkedIst: null };
+    const at = best.createdAt;
+    return {
+      kind,
+      verdict: best.verdict as AccessVerdict,
+      checkedAt: at.toISOString(),
+      checkedEt: `${format(at, "yyyy-MM-dd HH:mm", { in: tz(ET) })} ET`,
+      checkedIst: `${format(at, "yyyy-MM-dd HH:mm", { in: tz(IST) })} IST`,
+    };
+  });
 }

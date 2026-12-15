@@ -3,11 +3,15 @@
 //   npm run db:verify -- --schema
 //   npm run db:verify -- --fresh                       (from-zero migration in a throwaway database)
 //   npm run db:verify -- --fresh --fresh-db <name>     (use a database the user created; never dropped)
+//   npm run db:verify -- --job-runs [--require-scheduled]   (schedule lag p50/p95; records a schedules access check)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { createScriptDb } from "../src/db/client";
+import { recordAccessCheck } from "../src/lib/access/record";
+import { scheduleLag } from "../src/lib/access/scheduleLag";
 import { getDbEnv } from "../src/lib/env";
 import { redactSecrets, safeErrorText } from "../src/lib/redact";
 
@@ -335,10 +339,43 @@ async function freshCheck(admin: Pool) {
   }
 }
 
-// Registry: flag name -> check. Plans 01-08 (--job-runs) and 01-14 (--all-jobs) add entries here.
+/** Schedule lag from real heartbeat rows (FND-04). Records a schedules verdict through the sanitised writer. */
+async function jobRunsCheck(pool: Pool) {
+  const sched = await pool.query(
+    `select extract(epoch from (started_at - scheduled_at))::float8 as lag, finished_at
+       from job_runs
+      where job = 'heartbeat' and source = 'schedule' and scheduled_at is not null`,
+  );
+  const manual = await pool.query(`select count(*)::int as n from job_runs where job = 'heartbeat' and source = 'manual'`);
+  const lags = sched.rows.map((r) => r.lag as number);
+  const manualRuns = manual.rows[0].n as number;
+  const lag = scheduleLag(lags);
+  console.log(
+    `job-runs scheduled=${lag.scheduledRuns} manual=${manualRuns} p50LagSec=${lag.p50LagSec ?? "n/a"} p95LagSec=${lag.p95LagSec ?? "n/a"}`,
+  );
+  await recordAccessCheck(drizzle(pool), {
+    kind: "schedules",
+    verdict: lag.verdict,
+    details: { scheduledRuns: lag.scheduledRuns, manualRuns, p50LagSec: lag.p50LagSec, p95LagSec: lag.p95LagSec },
+  });
+  console.log(lag.verdict === "go" ? "PASS job-runs" : "PARTIAL job-runs");
+}
+
+async function requireScheduledCheck(pool: Pool) {
+  const r = await pool.query(
+    `select count(*)::int as n from job_runs where job = 'heartbeat' and source = 'schedule' and scheduled_at is not null`,
+  );
+  const n = r.rows[0].n as number;
+  if (n === 0) fail("require-scheduled no scheduled heartbeat row exists yet");
+  else pass(`require-scheduled scheduled=${n}`);
+}
+
+// Registry: flag name -> check. Plan 01-14 (--all-jobs) adds an entry here.
 const CHECKS: Record<string, (pool: Pool) => Promise<void>> = {
   "--schema": schemaCheck,
   "--fresh": freshCheck,
+  "--job-runs": jobRunsCheck,
+  "--require-scheduled": requireScheduledCheck,
 };
 
 async function main() {

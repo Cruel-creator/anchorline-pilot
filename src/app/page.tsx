@@ -1,18 +1,40 @@
 import { getDb } from "@/db/client";
 import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
-import { buildStatusView, createDbStatusSource, type JobHealth } from "@/lib/status/viewModel";
+import {
+  buildAccessView,
+  buildStatusView,
+  createDbStatusSource,
+  type AccessHealth,
+  type JobHealth,
+} from "@/lib/status/viewModel";
 
 export const dynamic = "force-dynamic";
 
 // Job health is rendered from Postgres below; the remaining sections stay placeholders until their plans land.
 const SECTIONS: ReadonlyArray<{ title: string; empty: string }> = [
-  { title: "Access checks", empty: "No access checks have been recorded yet." },
   {
     title: "Account safety",
     empty: "No account safety readings are available yet.",
   },
   { title: "Views", empty: "Dashboard views are not published yet." },
 ];
+
+const ACCESS_LABELS: Record<AccessHealth["kind"], string> = {
+  alpaca: "Alpaca paper trading",
+  "alpaca-news": "Alpaca news",
+  gmail: "Gmail",
+  gemini: "Gemini",
+  schedules: "Vercel Schedules",
+};
+
+async function loadAccess(): Promise<AccessHealth[] | null> {
+  try {
+    return buildAccessView(await createDbStatusSource(getDb()).latestAccessChecks());
+  } catch {
+    // No error detail leaves the server (D-13).
+    return null;
+  }
+}
 
 async function loadJobs(): Promise<JobHealth[] | null> {
   try {
@@ -26,6 +48,7 @@ async function loadJobs(): Promise<JobHealth[] | null> {
 
 export default async function StatusPage() {
   const jobs = await loadJobs();
+  const access = await loadAccess();
   const sha = process.env.VERCEL_GIT_COMMIT_SHA;
   const build = sha ? sha.slice(0, 7) : "local";
 
@@ -73,6 +96,21 @@ export default async function StatusPage() {
                       : ", not finished"}
                   </>
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="mt-8" data-section="access-checks" data-testid="access-panel">
+        <h2 className="text-lg font-semibold">Access checks</h2>
+        {access === null ? (
+          <p className="mt-1 text-sm opacity-70">Status data unavailable</p>
+        ) : (
+          <ul className="mt-2 space-y-2 text-sm">
+            {access.map((item) => (
+              <li key={item.kind} data-access-kind={item.kind} data-verdict={item.verdict}>
+                <span className="font-medium">{ACCESS_LABELS[item.kind]}</span>: {item.verdict}
+                {item.checkedEt && item.checkedIst ? `, checked ${item.checkedEt} / ${item.checkedIst}` : ""}
               </li>
             ))}
           </ul>
