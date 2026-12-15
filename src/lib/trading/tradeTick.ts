@@ -11,10 +11,13 @@ import { createAlpacaBroker, type BrokerPort } from "./broker";
 import { drainSignals, type DrainOpts, type DrainStats } from "./entries";
 import { recoverIntents, type RecoveryStats } from "./orders";
 import { loadActiveRules } from "./rules";
+import { runExitSweep, type SweepStats } from "./sweep";
 import { resolveSwitch, type SwitchState } from "./switch";
+import { syncBroker, type SyncStats } from "./sync";
 
-// Trade tick (D-04, D-12). Resolves the switch, builds a read-only broker unless a write is actually needed,
-// reads the account safety state back, recovers stuck intents, then drains queued signals through the one gate.
+// Trade tick (D-04, D-12, D-21). Resolves the switch, builds a read-only broker unless a write is actually needed,
+// reads the account safety state back, recovers stuck intents, syncs fills, runs the exit sweep, and only then
+// drains queued signals through the one gate. A failing exit never stops the remaining work.
 
 export interface TradeTickCtx {
   now: Date;
@@ -30,6 +33,10 @@ export interface TradeTickOverrides {
   env?: Record<string, string | undefined>;
   sleep?: (ms: number) => Promise<void>;
   drain?: DrainOpts;
+  /** Tests only (D-24): restrict sync and sweep to these trades. */
+  tradeIds?: string[];
+  /** Tests only: milliseconds left in the tick's budget. */
+  msLeft?: () => number;
 }
 
 export interface TradeTickRun {
@@ -43,8 +50,9 @@ const NON_TERMINAL_ORDERS = ["intent", "submitted", "partially_filled"];
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
-async function prepareSessions(db: ReturnType<typeof getDb>, now: Date): Promise<Session[]> {
-  const from = new Date(now.getTime() - 10 * 86_400_000);
+/** Sessions from 14 days back to 30 days ahead: the exit-by lookahead (3 sessions) always fits. */
+export async function prepareSessions(db: ReturnType<typeof getDb>, now: Date): Promise<Session[]> {
+  const from = new Date(now.getTime() - 14 * 86_400_000);
   const to = new Date(now.getTime() + 30 * 86_400_000);
   const years: number[] = [];
   for (let y = from.getUTCFullYear(); y <= to.getUTCFullYear(); y += 1) years.push(y);
@@ -53,8 +61,10 @@ async function prepareSessions(db: ReturnType<typeof getDb>, now: Date): Promise
 }
 
 /** Runs one tick and reports; never throws for a stage failure (those become `alerts`). */
-export async function executeTradeTick(_ctx: TradeTickCtx, o: TradeTickOverrides = {}): Promise<TradeTickRun> {
-  void _ctx;
+export async function executeTradeTick(ctx: TradeTickCtx, o: TradeTickOverrides = {}): Promise<TradeTickRun> {
+  const startedMs = Date.now();
+  const BUDGET_MS = 280_000;
+  const msLeft = o.msLeft ?? (() => (ctx.deadline.aborted ? 0 : BUDGET_MS - (Date.now() - startedMs)));
   const db = o.db ?? getDb();
   const clock = o.clock ?? systemClock;
   const now = clock.now();
@@ -98,8 +108,32 @@ export async function executeTradeTick(_ctx: TradeTickCtx, o: TradeTickOverrides
     }
   }
 
-  // 02-03 INSERTION POINT: fills sync and the exit sweep run here, before the drain, so exits are never
-  // blocked behind entries and the snapshot sees up-to-date positions.
+  // Fills sync, then the exit sweep, then the drain: exits are never blocked behind entries and the entry
+  // snapshot sees up-to-date positions. A failure here is recorded as an alert and the rest still runs.
+  let sync: SyncStats | { failed: true } = { failed: true };
+  try {
+    sync = await syncBroker({ db, broker, sessions, rules: rules.config, now: clock.now(), ...(o.tradeIds ? { tradeIds: o.tradeIds } : {}) });
+    for (const a of sync.alerts) alerts.push(a);
+  } catch (err) {
+    alerts.push(`sync_error: ${safeErrorText(err).slice(0, 120)}`);
+  }
+  let exitSweep: SweepStats | { failed: true } = { failed: true };
+  try {
+    exitSweep = await runExitSweep({
+      db,
+      broker,
+      sessions,
+      rules,
+      sw: effective,
+      clock,
+      msLeft,
+      ...(o.sleep ? { sleep: o.sleep } : {}),
+      ...(o.tradeIds ? { tradeIds: o.tradeIds } : {}),
+    });
+    for (const a of exitSweep.alerts) alerts.push(a);
+  } catch (err) {
+    alerts.push(`exit_sweep_error: ${safeErrorText(err).slice(0, 120)}`);
+  }
 
   let drain: DrainStats | null = null;
   let entriesBlocked: string | null = null;
@@ -125,6 +159,8 @@ export async function executeTradeTick(_ctx: TradeTickCtx, o: TradeTickOverrides
     non_terminal: nonTerminal,
     safety,
     recovery,
+    sync,
+    exitSweep,
     entries_blocked: entriesBlocked,
     drain,
     alert_count: alerts.length,
@@ -136,7 +172,10 @@ export async function executeTradeTick(_ctx: TradeTickCtx, o: TradeTickOverrides
 export async function runTradeTick(ctx: TradeTickCtx, overrides: TradeTickOverrides = {}): Promise<Record<string, unknown>> {
   const run = await executeTradeTick(ctx, overrides);
   if (run.alerts.length > 0) {
-    throw new Error(`TRADE_TICK_ALERTS: ${run.alerts.join(" | ")} stats=${JSON.stringify(run.stats)}`.slice(0, 900));
+    // Exit-side alerts (a failed, blocked or overdue exit) are named EXIT_ALERTS so the job_runs row says so.
+    const exitSide = run.alerts.some((a) => /^(exit_|position_|sync_|order_|oversold|fill_)/.test(a));
+    const prefix = exitSide ? "EXIT_ALERTS" : "TRADE_TICK_ALERTS";
+    throw new Error(`${prefix}: ${run.alerts.join(" | ")} stats=${JSON.stringify(run.stats)}`.slice(0, 900));
   }
   return run.stats;
 }

@@ -25,7 +25,7 @@ export class FakeApiError extends Error {
 }
 
 export type FillPolicy = "immediate" | "none" | "partial";
-export type FailureMode = "timeout-after-accept" | "timeout-before-accept" | "reject-422";
+export type FailureMode = "timeout-after-accept" | "timeout-before-accept" | "reject-422" | "reject-403";
 
 export interface FakeCall {
   method: string;
@@ -43,6 +43,17 @@ export class FakeBroker implements BrokerPort {
   book = new Map<string, BrokerOrder>();
   fills: FillActivity[] = [];
   fillPolicy: FillPolicy = "none";
+  /** Consumed one per sell submit before falling back to fillPolicy (lets a test fill only the third attempt). */
+  sellPolicies: FillPolicy[] = [];
+  /** Fixed quantity for a "partial" fill; null means half the order. */
+  partialFillQty: number | null = null;
+  /** Market-order fill price per symbol (a limit order fills at its limit). */
+  fillPrices = new Map<string, string>();
+  /** A cancel stays pending_cancel for this many getOrder calls before the order becomes canceled. */
+  cancelPendingPolls = 0;
+  /** Reject (403) a sell while a buy is working on the symbol, like Alpaca's wash-trade protection. */
+  enforceWashTrade = false;
+  private pendingCancel = new Map<string, number>();
   /** One-shot: applies to the next submitOrder, then clears. */
   failNext: FailureMode | null = null;
   /** Make a read throw (infrastructure failure). */
@@ -122,7 +133,16 @@ export class FakeBroker implements BrokerPort {
   }
   async getOrder(id: string) {
     this.rec("getOrder", id);
-    return [...this.book.values()].find((o) => o.id === id) ?? null;
+    const o = [...this.book.values()].find((x) => x.id === id) ?? null;
+    if (o && o.status === "pending_cancel") {
+      const left = (this.pendingCancel.get(o.id) ?? 0) - 1;
+      this.pendingCancel.set(o.id, left);
+      if (left <= 0) {
+        o.status = "canceled";
+        this.pendingCancel.delete(o.id);
+      }
+    }
+    return o;
   }
   async getOrderByClientId(clientOrderId: string) {
     this.rec("getOrderByClientId", clientOrderId);
@@ -147,6 +167,14 @@ export class FakeBroker implements BrokerPort {
     this.failNext = null;
     if (mode === "timeout-before-accept") throw new FakeApiError("request timed out");
     if (mode === "reject-422") throw new FakeApiError("insufficient qty available for order", 422);
+    if (mode === "reject-403") throw new FakeApiError("potential wash trade detected", 403);
+    if (
+      this.enforceWashTrade &&
+      req.side === "sell" &&
+      [...this.book.values()].some((o) => o.symbol === req.symbol && o.side === "buy" && isWorkingStatus(o.status))
+    ) {
+      throw new FakeApiError("potential wash trade detected", 403);
+    }
     if (this.book.has(req.clientOrderId)) throw new FakeApiError("client_order_id must be unique", 422);
 
     this.seq += 1;
@@ -171,29 +199,48 @@ export class FakeBroker implements BrokerPort {
   }
 
   private applyFillPolicy(order: BrokerOrder) {
-    if (this.fillPolicy === "none") return;
+    const policy = order.side === "sell" && this.sellPolicies.length > 0 ? (this.sellPolicies.shift() as FillPolicy) : this.fillPolicy;
+    if (policy === "none") return;
     const qty = Number(order.qty);
-    const fillQty = this.fillPolicy === "partial" ? Math.max(1, Math.floor(qty / 2)) : qty;
-    const price = order.limitPrice ?? this.quotes.get(order.symbol)?.ask ?? "0";
-    order.filledQty = String(fillQty);
-    order.filledAvgPrice = price;
-    order.status = fillQty >= qty ? "filled" : "partially_filled";
+    const fillQty = policy === "partial" ? Math.min(qty, this.partialFillQty ?? Math.max(1, Math.floor(qty / 2))) : qty;
+    this.fillOrder(order.id, fillQty);
+  }
+
+  /** Fills `qty` more shares of a working order (all of the remainder by default) and records a FILL activity. */
+  fillOrder(orderId: string, qty?: number, price?: string): void {
+    const order = [...this.book.values()].find((o) => o.id === orderId);
+    if (!order) throw new Error(`fake: no order ${orderId}`);
+    const remaining = Number(order.qty) - Number(order.filledQty);
+    const fillQty = Math.min(qty ?? remaining, remaining);
+    if (fillQty <= 0) return;
+    const px =
+      price ??
+      order.limitPrice ??
+      this.fillPrices.get(order.symbol) ??
+      (order.side === "sell" ? this.quotes.get(order.symbol)?.bid : this.quotes.get(order.symbol)?.ask) ??
+      "0";
+    const prevQty = Number(order.filledQty);
+    const prevAvg = new Decimal(order.filledAvgPrice ?? "0");
+    const totalQty = prevQty + fillQty;
+    order.filledAvgPrice = prevAvg.mul(prevQty).plus(new Decimal(px).mul(fillQty)).div(totalQty).toFixed(6);
+    order.filledQty = String(totalQty);
+    order.status = totalQty >= Number(order.qty) ? "filled" : "partially_filled";
     const sign = order.side === "buy" ? 1 : -1;
     this.account = {
       ...this.account,
-      cash: new Decimal(this.account.cash).minus(new Decimal(price).mul(fillQty).mul(sign)).toFixed(2),
+      cash: new Decimal(this.account.cash).minus(new Decimal(px).mul(fillQty).mul(sign)).toFixed(2),
     };
     const held = this.positions.find((p) => p.symbol === order.symbol);
     const newQty = new Decimal(held?.qty ?? "0").plus(fillQty * sign);
     if (newQty.lte(0)) this.positions = this.positions.filter((p) => p.symbol !== order.symbol);
-    else this.setPosition(order.symbol, newQty.toFixed(0), newQty.mul(price).toFixed(2));
+    else this.setPosition(order.symbol, newQty.toFixed(0), newQty.mul(px).toFixed(2));
     this.fills.push({
       activityId: `fake-fill-${order.id}-${this.fills.length}`,
       orderId: order.id,
       symbol: order.symbol,
       side: order.side,
       qty: String(fillQty),
-      price,
+      price: px,
       transactionTime: this.clock.timestamp,
     });
   }
@@ -202,7 +249,12 @@ export class FakeBroker implements BrokerPort {
     this.rec("cancelOrder", alpacaOrderId);
     const o = [...this.book.values()].find((x) => x.id === alpacaOrderId);
     if (!o) throw new FakeApiError("order not found", 404);
-    if (!isWorkingStatus(o.status)) throw new FakeApiError("order is not cancelable", 422);
-    o.status = "canceled";
+    if (!isWorkingStatus(o.status) || o.status === "pending_cancel") throw new FakeApiError("order is not cancelable", 422);
+    if (this.cancelPendingPolls > 0) {
+      o.status = "pending_cancel";
+      this.pendingCancel.set(o.id, this.cancelPendingPolls);
+    } else {
+      o.status = "canceled";
+    }
   }
 }
