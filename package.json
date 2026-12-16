@@ -9,6 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "orders:switch": "tsx scripts/orders-switch.mts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
