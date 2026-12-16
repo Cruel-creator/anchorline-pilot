@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getDb } from "@/db/client";
 import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
 import {
@@ -12,9 +13,14 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// Job health is rendered from Postgres below; the remaining sections stay placeholders until their plans land.
-const SECTIONS: ReadonlyArray<{ title: string; empty: string }> = [
-  { title: "Views", empty: "Dashboard views are not published yet." },
+const VIEWS: ReadonlyArray<{ href: string; label: string; note: string }> = [
+  { href: "/owner", label: "Owner", note: "The five-second summary" },
+  { href: "/karthik", label: "Karthik", note: "Desk view: positions, trades, charts, rules" },
+  { href: "/family", label: "Family", note: "One family's share, in plain words" },
+  { href: "/trades", label: "Trades", note: "Every trade with its full trace" },
+  { href: "/reports/latest", label: "Reports", note: "Daily pre-open reports" },
+  { href: "/costs", label: "Costs", note: "What the AI spend buys, per trade" },
+  { href: "/compliance", label: "Compliance", note: "The safety rules, live" },
 ];
 
 const ACCESS_LABELS: Record<AccessHealth["kind"], string> = {
@@ -153,12 +159,19 @@ export default async function StatusPage() {
           </>
         )}
       </section>
-      {SECTIONS.map((section) => (
-        <section key={section.title} className="mt-8">
-          <h2 className="text-lg font-semibold">{section.title}</h2>
-          <p className="mt-1 text-sm opacity-70">{section.empty}</p>
-        </section>
-      ))}
+      <section className="mt-8" data-section="views">
+        <h2 className="text-lg font-semibold">Views</h2>
+        <ul className="mt-2 space-y-1 text-sm">
+          {VIEWS.map((v) => (
+            <li key={v.href}>
+              <Link href={v.href} className="font-medium text-accent underline underline-offset-2">
+                {v.label}
+              </Link>{" "}
+              <span className="text-muted">{v.note}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
       <footer className="mt-12 text-xs opacity-60">
         Build: <span data-build-sha={build}>{build}</span>
       </footer>

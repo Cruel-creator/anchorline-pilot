@@ -12,6 +12,11 @@
 //                  or skipped_closed (outside market hours trade-tick reports skipped_closed)
 //     --safety     (after --heartbeat) the Account safety panel shows margin multiplier 1 and shorting disabled
 //     --access     the Access checks panel lists all five kinds and the schedules verdict is go or partial
+//     --views      every dashboard view (/owner /karthik /family /trades /compliance /costs) answers 200 with no
+//                  login redirect, a data-view marker, a data-freshness stamp, no form or button, and no id, email,
+//                  token or key pattern in its text; unknown and malformed trade ids answer 404; /reports/latest
+//                  answers 200 or a redirect to /reports/; the first trade permalink (if any) shows data-trade-trace.
+//                  --trades is an alias. Both also run under --run-all.
 //     --local      build a local `next start` first (needs `npm run build`); --heartbeat and --routes
 //                  then run against that local server (needs DATABASE_URL and CRON_SECRET in .env.local)
 //
@@ -107,7 +112,7 @@ function stopChild(child) {
   }
 }
 
-/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean, safety?: boolean, runAll?: boolean }} extra @returns {Promise<boolean>} */
+/** @param {number} port @param {{ heartbeat: boolean, routes: boolean, access: boolean, safety?: boolean, runAll?: boolean, views?: boolean }} extra @returns {Promise<boolean>} */
 async function runLocal(port, extra) {
   if (!existsSync(".next/BUILD_ID")) {
     console.log("FAIL build-present .next/BUILD_ID missing (run npm run build)");
@@ -146,6 +151,7 @@ async function runLocal(port, extra) {
     if (extra.heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (extra.routes) ok = (await runRoutes(base)) && ok;
     if (extra.runAll) ok = (await runAll(base)) && ok;
+    if (extra.views || extra.runAll) ok = (await runViews(base)) && ok;
     if (extra.access) ok = (await runAccess(base)) && ok;
     if (extra.safety) ok = (await runSafety(base)) && ok;
   } finally {
@@ -335,6 +341,106 @@ async function runSafety(base) {
   return ok;
 }
 
+
+const VIEW_PATHS = [
+  ["owner", "/owner"],
+  ["karthik", "/karthik"],
+  ["family", "/family"],
+  ["trades", "/trades"],
+  ["compliance", "/compliance"],
+  ["costs", "/costs"],
+];
+
+const LEAK_PATTERNS = [
+  ["email", /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/],
+  ["bearer", /Bearer/],
+  ["database-url", /postgres(?:ql)?:\/\//i],
+  ["api-key", /\bsk-[A-Za-z0-9]|AIza[0-9A-Za-z_-]{10,}/],
+  ["uuid", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i],
+  ["execution-id", /manual:/],
+];
+
+/** Text-only copy of a page: tags and href attributes removed, so permalink hrefs do not count as leaks. */
+function textOnly(html) {
+  return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/ href="[^"]*"/g, "").replace(/<[^>]+>/g, " ");
+}
+
+/** @param {string} html @returns {string | null} name of the first leak pattern found, else null */
+function leakIn(html) {
+  const t = textOnly(html);
+  for (const [name, re] of LEAK_PATTERNS) if (re.test(t)) return name;
+  return null;
+}
+
+/** @param {string} base @returns {Promise<boolean>} */
+async function runViews(base) {
+  const root = base.replace(/\/+$/, "");
+  let ok = true;
+  /** @param {string} name @param {string | null} detail */
+  const report = (name, detail) => {
+    if (detail === null) console.log(`PASS ${name}`);
+    else {
+      console.log(`FAIL ${name} ${detail}`);
+      ok = false;
+    }
+  };
+  /** @type {string | null} */
+  let tradesBody = null;
+  for (const [name, path] of VIEW_PATHS) {
+    const snap = await fetchSnapshot(`${root}${path}`);
+    if (snap === null) {
+      report(`view:${name}`, "request failed");
+      continue;
+    }
+    /** @type {string | null} */
+    let detail = null;
+    if (snap.status !== 200) detail = `expected 200, got ${snap.status}`;
+    else if (snap.location !== null) detail = "response carries a location header";
+    else if (!snap.body.includes(`data-view="${name}"`) && !snap.body.includes("data-freshness")) detail = "view marker not found";
+    else if (!snap.body.includes("data-freshness")) detail = "no data-freshness stamp";
+    else if (/<form\b|<button\b|<input\b/i.test(snap.body)) detail = "a form, button or input element appears";
+    else if (leakIn(snap.body)) detail = `a ${leakIn(snap.body)} pattern appears in the page text`;
+    report(`view:${name}`, detail);
+    if (name === "trades") tradesBody = snap.body;
+    if (["owner", "karthik", "family", "trades", "compliance"].includes(name) && snap.status === 200 && !snap.body.includes("data-scoreboard")) {
+      // The scoreboard is absent only on the database-unavailable page, which carries no data-view marker.
+      if (snap.body.includes(`data-view="${name}"`)) report(`scoreboard:${name}`, "data-scoreboard not found");
+    }
+  }
+  for (const [name, path] of [
+    ["trade-404-unknown", "/trades/00000000-0000-4000-8000-000000000000"],
+    ["trade-404-malformed", "/trades/not-a-uuid"],
+  ]) {
+    const snap = await fetchSnapshot(`${root}${path}`);
+    report(name, snap === null ? "request failed" : snap.status === 404 ? null : `expected 404, got ${snap.status}`);
+  }
+  const latest = await fetchSnapshot(`${root}/reports/latest`);
+  report(
+    "reports-latest",
+    latest === null
+      ? "request failed"
+      : latest.status === 200 || (latest.status >= 300 && latest.status < 400 && (latest.location ?? "").includes("/reports/"))
+        ? null
+        : `expected 200 or a redirect to /reports/, got ${latest.status}`,
+  );
+  const link = tradesBody ? /href="(\/trades\/[0-9a-f-]{36})"/i.exec(tradesBody) : null;
+  if (!link) {
+    console.log("SKIP trade-permalink (no trades yet)");
+  } else {
+    const snap = await fetchSnapshot(`${root}${link[1]}`);
+    /** @type {string | null} */
+    let detail = null;
+    if (snap === null) detail = "request failed";
+    else if (snap.status !== 200) detail = `expected 200, got ${snap.status}`;
+    else if (!snap.body.includes("data-trade-trace")) detail = "data-trade-trace not found";
+    else if (!snap.body.includes("data-freshness")) detail = "no data-freshness stamp";
+    else if (/<form\b|<button\b|<input\b/i.test(snap.body)) detail = "a form, button or input element appears";
+    else if (leakIn(snap.body)) detail = `a ${leakIn(snap.body)} pattern appears in the page text`;
+    report("trade-permalink", detail);
+  }
+  return ok;
+}
+
 /** @returns {string[]} unique schedule paths declared in vercel.json, in file order */
 function schedulePaths() {
   const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
@@ -424,14 +530,15 @@ async function main() {
   const access = argv.includes("--access");
   const safety = argv.includes("--safety");
   const runAllFlag = argv.includes("--run-all");
+  const views = argv.includes("--views") || argv.includes("--trades");
   if (argv.includes("--local")) {
     const port = Number(argValue(argv, "--port") ?? "3100");
     if (heartbeat || routes || runAllFlag) loadLocalEnv();
-    const ok = await runLocal(port, { heartbeat, routes, access, safety, runAll: runAllFlag });
+    const ok = await runLocal(port, { heartbeat, routes, access, safety, runAll: runAllFlag, views });
     process.exit(ok ? 0 : 1);
   }
   const waitSha = argv.includes("--wait-sha");
-  if (argv.includes("--url") || waitSha || heartbeat || routes || access || safety || runAllFlag) {
+  if (argv.includes("--url") || waitSha || heartbeat || routes || access || safety || runAllFlag || views) {
     loadLocalEnv();
     const base = argValue(argv, "--url") ?? process.env.PUBLIC_BASE_URL;
     if (!base) {
@@ -442,12 +549,13 @@ async function main() {
     if (heartbeat) ok = (await runHeartbeat(base)) && ok;
     if (routes) ok = (await runRoutes(base)) && ok;
     if (runAllFlag) ok = (await runAll(base)) && ok;
+    if (views || runAllFlag) ok = (await runViews(base)) && ok;
     if (access) ok = (await runAccess(base)) && ok;
     if (safety) ok = (await runSafety(base)) && ok;
     process.exit(ok ? 0 : 1);
   }
   console.log(
-    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] [--safety] [--run-all] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access] [--safety] [--run-all]",
+    "usage: node scripts/smoke-public.mjs --local [--port 3100] [--heartbeat] [--routes] [--access] [--safety] [--run-all] [--views] | [--url <base>] [--wait-sha] [--heartbeat] [--routes] [--access] [--safety] [--run-all] [--views]",
   );
   process.exit(1);
 }
