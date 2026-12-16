@@ -133,7 +133,10 @@ describe("concurrent delivery on Neon (committed row, removed in afterAll)", () 
     const run = () => deliverReport({ store, mailer, now, compose }, { reportDate: CONCURRENT_DATE, kind: REPORT_KIND, openUtc: open });
     const results = await Promise.all([run(), run()]);
     expect(mailer.calls).toBe(1);
-    expect(results.map((r) => r.delivery).sort()).toEqual(["in_progress", "sent"]);
+    // The loser either sees the claim mid-send or arrives after it finished; both mean "not sent twice".
+    const outcomes = results.map((r) => r.delivery).sort();
+    expect(outcomes.filter((d) => d === "sent")).toHaveLength(1);
+    expect(["already_sent", "in_progress"]).toContain(outcomes.find((d) => d !== "sent"));
     const [row] = await script.db.select().from(reports).where(and(eq(reports.reportDate, CONCURRENT_DATE), eq(reports.kind, REPORT_KIND)));
     expect(row.status).toBe("sent");
   });
