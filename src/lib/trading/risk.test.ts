@@ -378,9 +378,18 @@ describe("property: the gate can never breach the 10% cap or cash below zero", (
         openTradeSymbols: rnd() < 0.05 ? ["ZZTEST"] : [],
         openPositionCount: Math.floor(rnd() * 9),
       };
-      const it = { symbol: "ZZTEST", score: between(0.3, 1.1).toFixed(3), signalAgeMinutes: between(0, 1300) };
+      const plain = { symbol: "ZZTEST", score: between(0.3, 1.1).toFixed(3), signalAgeMinutes: between(0, 1300) };
+      // Risk-based sizing (spec 12.2): random stop distance (sometimes unusable) and quality multiplier.
+      const stopDistance = rnd() < 0.08 ? null : (ask * between(0.005, 0.12)).toFixed(4);
+      const qualityMultiplier = between(0.5, 1).toFixed(3);
+      const it = rnd() < 0.8 ? { ...plain, risk: { stopDistance, qualityMultiplier } } : plain;
       const label = `seed=${SEED} case=${i}`;
       const d = evaluateEntry(it, s, r);
+      const baseline = evaluateEntry(plain, s, r);
+      // The new logic can only shrink an order, never grow one or approve what the old gate refused.
+      expect(d.qty, `${label} shrink`).toBeLessThanOrEqual(baseline.qty);
+      if (d.approved) expect(baseline.approved, `${label} baseline`).toBe(true);
+      if ("risk" in it && stopDistance === null) expect(d.approved, `${label} no stop`).toBe(false);
 
       if (!d.approved) {
         expect(d.qty, label).toBe(0);
@@ -407,6 +416,10 @@ describe("property: the gate can never breach the 10% cap or cash below zero", (
       expect(qty.mul(limit).lte(E.mul("0.09")), `${label} target`).toBe(true);
       expect(C.gte(0) && E.gt(0) && s.market.isOpen, `${label} preconditions`).toBe(true);
       expect(new Decimal(d.notional!).eq(qty.mul(limit)), `${label} notional`).toBe(true);
+      if ("risk" in it) {
+        const riskQty = E.mul("0.005").div(stopDistance!).mul(Decimal.min(Decimal.max(qualityMultiplier, "0.5"), 1));
+        expect(qty.lte(riskQty), `${label} risk budget`).toBe(true);
+      }
     }
     expect(approvals, "the generator must exercise approvals").toBeGreaterThan(500);
   }, 120_000);
@@ -424,5 +437,37 @@ describe("property: the gate can never breach the 10% cap or cash below zero", (
             : { ...base, market: { ...base.market, isOpen: false } };
       expect(evaluateEntry(intent({ score: (0.65 + rnd() * 0.35).toFixed(3) }), s, rules()).approved, `i=${i}`).toBe(false);
     }
+  });
+});
+
+describe("risk-based sizing and extra checks", () => {
+  it("shrinks the order to equity x 0.5% / stop distance x quality", () => {
+    // equity 100000, risk budget 500, stop distance 2.5 -> 200 shares; quality 0.5 -> 100 shares.
+    const full = evaluateEntry({ ...intent({ score: "0.9" }), risk: { stopDistance: "2.5", qualityMultiplier: "1" } }, snap({}, {}), rules());
+    const weak = evaluateEntry({ ...intent({ score: "0.9" }), risk: { stopDistance: "2.5", qualityMultiplier: "0.5" } }, snap({}, {}), rules());
+    const plain = evaluateEntry(intent({ score: "0.9" }), snap({}, {}), rules());
+    expect(weak.qty).toBeLessThanOrEqual(100);
+    expect(full.qty).toBeLessThanOrEqual(200);
+    expect(weak.qty).toBeLessThanOrEqual(full.qty);
+    expect(full.qty).toBeLessThanOrEqual(plain.qty);
+    expect(full.sizing?.riskQty).toBe(200);
+  });
+  it("blocks when no stop can be computed and says it can be retried", () => {
+    const d = evaluateEntry({ ...intent({ score: "0.9" }), risk: { stopDistance: null, qualityMultiplier: "1" } }, snap({}, {}), rules());
+    expect(d.approved).toBe(false);
+    expect(d.qty).toBe(0);
+    expect(d.retryable).toBe(true);
+    expect(d.checks.find((c) => c.name === "stop_computed")?.pass).toBe(false);
+  });
+  it("any failing extra check blocks; transient ones stay retryable, others are rejected", () => {
+    const base = { ...intent({ score: "0.9" }), risk: { stopDistance: "2.5", qualityMultiplier: "1" } };
+    const t = evaluateEntry({ ...base, extra: [{ name: "regime", pass: false, value: "x", limit: "y", note: "regime_pause", transient: true }] }, snap({}, {}), rules());
+    expect(t.approved).toBe(false);
+    expect(t.retryable).toBe(true);
+    const h = evaluateEntry({ ...base, extra: [{ name: "earnings", pass: false, value: "x", limit: "y", note: "earnings_soon" }] }, snap({}, {}), rules());
+    expect(h.retryable).toBe(false);
+    expect(h.terminalStatus).toBe("rejected");
+    const ok = evaluateEntry({ ...base, extra: [{ name: "cooldown", pass: true, value: null, limit: null }] }, snap({}, {}), rules());
+    expect(ok.approved).toBe(true);
   });
 });

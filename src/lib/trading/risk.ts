@@ -82,11 +82,24 @@ export interface Snapshot {
   openPositionCount: number;
 }
 
+/** Risk-based sizing inputs (spec 12.2). Absent only in legacy callers; the entry drain always supplies them. */
+export interface RiskSizing {
+  /** Entry minus stop per share, Decimal string; null when no stop could be computed (no stop, no trade). */
+  stopDistance: string | null;
+  /** Quality multiplier, 0.5..1. */
+  qualityMultiplier: string;
+}
+
+export const RISK_BUDGET_PCT = "0.005";
+
 export interface EntryIntent {
   symbol: string;
   /** Decimal string. */
   score: string;
   signalAgeMinutes: number;
+  risk?: RiskSizing;
+  /** Extra checks (company profile blocks, cooldowns, breakers). Any failing one blocks the entry. */
+  extra?: Check[];
 }
 
 export interface ExitIntent {
@@ -100,6 +113,8 @@ export interface Check {
   value: string | null;
   limit: string | null;
   note?: string;
+  /** A failure that may clear on a later tick (a breaker, a data outage): the signal stays queued. */
+  transient?: boolean;
 }
 
 export interface Sizing {
@@ -109,6 +124,9 @@ export interface Sizing {
   targetNotional: string;
   capRoom: string;
   cashRoom: string;
+  /** Whole shares the risk budget allows (absent without risk inputs). */
+  riskQty?: number;
+  stopDistance?: string;
 }
 
 export interface Decision {
@@ -143,6 +161,17 @@ const ZERO = new Decimal(0);
 export function limitPriceFromAsk(ask: string, bps: number): Decimal {
   const a = dec(ask);
   return a.mul(new Decimal(1).plus(dec(bps).div(10000))).toDecimalPlaces(2, Decimal.ROUND_UP);
+}
+
+/** shares = (equity x 0.5%) / stop distance x quality multiplier, rounded down. 0 when anything is unusable. */
+export function riskBudgetQty(equity: string, risk: RiskSizing): number {
+  const e = dec(equity);
+  const d = dec(risk.stopDistance);
+  const m = dec(risk.qualityMultiplier);
+  if (!e.isFinite() || e.lte(0) || !d.isFinite() || d.lte(0) || !m.isFinite() || m.lte(0)) return 0;
+  const mult = Decimal.min(Decimal.max(m, new Decimal("0.5")), 1);
+  const q = e.mul(RISK_BUDGET_PCT).div(d).mul(mult).floor();
+  return q.isFinite() && q.gte(1) ? q.toNumber() : 0;
 }
 
 /** Size percent rises linearly from base at min_score to the target at score 1; never above the target or the ceiling. */
@@ -196,7 +225,7 @@ function finish(
 ): Decision {
   const failing = checks.filter((c) => !c.pass);
   const approved = failing.length === 0;
-  const retryable = !approved && failing.every((c) => c.name === "market_open" || c.name === "entry_window" || c.note === "no_quote");
+  const retryable = !approved && failing.every((c) => c.name === "market_open" || c.name === "entry_window" || c.note === "no_quote" || c.note === "no_stop" || c.transient === true);
   const terminalStatus: Decision["terminalStatus"] = approved || retryable ? null : failing.some((c) => c.name === "signal_fresh") ? "expired" : "rejected";
   return {
     approved,
@@ -314,6 +343,9 @@ export function evaluateEntry(
       qty = shares.isFinite() && shares.gte(1) ? shares.toNumber() : 0;
     }
   }
+  // Risk-based sizing can only shrink the order: the target, the 10% cap and cash room were applied above.
+  const riskQty = intent.risk ? riskBudgetQty(snap.account.equity, intent.risk) : null;
+  if (riskQty !== null) qty = Math.min(qty, riskQty);
   const notional = priced ? limit.mul(qty) : NAN();
 
   if (!priced) {
@@ -322,7 +354,7 @@ export function evaluateEntry(
     add("cap", false, null, `<=${str(equity.mul(maxPct))}`, note);
     add("cash_room", false, null, ">=0", note);
   } else {
-    add("size_ok", qty >= 1, String(qty), ">=1");
+    add("size_ok", qty >= 1, String(qty), ">=1", intent.risk && intent.risk.stopDistance === null ? "no_stop" : undefined);
     // Re-derived from the final qty and limit, independently of the sizing step above.
     const capTotal = held.plus(buySymbol).plus(limit.mul(qty));
     add("cap", capTotal.lte(equity.mul(maxPct)), str(capTotal), `<=${str(equity.mul(maxPct))}`);
@@ -338,8 +370,27 @@ export function evaluateEntry(
         targetNotional: str(targetNotional),
         capRoom: str(capRoom),
         cashRoom: str(cashRoom),
+        ...(riskQty !== null ? { riskQty, stopDistance: intent.risk?.stopDistance ?? "" } : {}),
       }
     : null;
+  if (intent.risk) {
+    const sd = dec(intent.risk.stopDistance);
+    checks.push({
+      name: "stop_computed",
+      pass: sd.isFinite() && sd.gt(0),
+      value: intent.risk.stopDistance,
+      limit: "stop distance > 0 (no stop, no trade)",
+      ...(intent.risk.stopDistance === null ? { note: "no_stop", transient: true } : {}),
+    });
+    checks.push({
+      name: "risk_size",
+      pass: riskQty !== null && riskQty >= 1,
+      value: riskQty === null ? null : String(riskQty),
+      limit: `>=1 (equity x ${RISK_BUDGET_PCT} / stop distance x quality ${intent.risk.qualityMultiplier})`,
+      ...(intent.risk.stopDistance === null ? { note: "no_stop" } : {}),
+    });
+  }
+  for (const c of intent.extra ?? []) checks.push({ ...c, pass: c.pass === true });
   return finish(checks, qty, priced ? str(limit) : null, priced ? str(notional) : null, sizing);
 }
 
@@ -384,7 +435,7 @@ export function evaluateExit(intent: ExitIntent, snap: Snapshot, _hard: Readonly
 // 1 to 6 letters: real tickers are 1 to 5, and the isolated test symbol ZZTEST (D-24) has 6.
 const SYMBOL_RE = /^[A-Za-z]{1,6}$/;
 const MAX_CLIENT_ID = 48;
-export const EXIT_REASONS = ["time", "deadline", "overdue"] as const;
+export const EXIT_REASONS = ["time", "deadline", "overdue", "stop", "target", "trail", "news_reversal", "gap"] as const;
 export type ExitReason = (typeof EXIT_REASONS)[number];
 
 function assertId(id: string, symbol: string): string {
