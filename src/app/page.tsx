@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getDb } from "@/db/client";
 import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
+import { resolveSwitch, type SwitchState } from "@/lib/trading/switch";
 import {
   buildAccessView,
   buildSafetyView,
@@ -49,6 +50,14 @@ async function loadSafety(): Promise<SafetyView | null> {
   }
 }
 
+async function loadSwitch(): Promise<SwitchState | null> {
+  try {
+    return await resolveSwitch(getDb());
+  } catch {
+    return null;
+  }
+}
+
 async function loadJobs(): Promise<JobHealth[] | null> {
   try {
     const rows = await createDbStatusSource(getDb()).latestRuns();
@@ -63,6 +72,8 @@ export default async function StatusPage() {
   const jobs = await loadJobs();
   const access = await loadAccess();
   const safety = await loadSafety();
+  const sw = await loadSwitch();
+  const live = sw?.mode === "live";
   const sha = process.env.VERCEL_GIT_COMMIT_SHA;
   const build = sha ? sha.slice(0, 7) : "local";
 
@@ -81,10 +92,14 @@ export default async function StatusPage() {
         days, and each decision is explained in writing.
       </p>
       <p
-        data-trading="disabled"
-        className="mt-6 rounded-md border border-amber-500 bg-amber-100 px-4 py-2 font-medium text-amber-900"
+        data-trading={live ? "enabled" : "disabled"}
+        className={`mt-6 rounded-md border px-4 py-2 font-medium ${live ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-amber-500 bg-amber-100 text-amber-900"}`}
       >
-        Trading: not yet enabled
+        {live
+          ? "Trading: enabled (paper account only). Orders go out during US market hours when a news event clears every rule."
+          : sw?.mode === "frozen"
+            ? "Trading: frozen. No orders of any kind are sent."
+            : "Trading: not yet enabled"}
       </p>
       <section className="mt-8" data-section="job-health">
         <h2 className="text-lg font-semibold">Job health</h2>

@@ -53,7 +53,7 @@ register("app-marker", (snap) =>
 );
 
 register("trading-banner", (snap) =>
-  snap.body.includes("Trading: not yet enabled")
+  snap.body.includes("Trading: not yet enabled") || snap.body.includes("Trading: enabled") || snap.body.includes("Trading: frozen")
     ? null
     : "trading banner text not found",
 );
