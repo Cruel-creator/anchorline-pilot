@@ -59,10 +59,13 @@ const ALL_TABLES = [
   "equity_snapshots",
   "daily_snapshots",
   "families",
+  "stop_history",
+  "news_assessments",
+  "sec_cache",
 ];
 
 describe("FND-07 schema", () => {
-  it("barrel exports all 22 tables", () => {
+  it("barrel exports all 25 tables", () => {
     const names = allTables()
       .map((t) => cfg(t).name)
       .sort();

@@ -86,6 +86,16 @@ export const trades = pgTable(
     gateResults: jsonb("gate_results"),
     plannedExitDate: date("planned_exit_date"),
     ruleVersionId: uuid("rule_version_id").references(() => ruleVersions.id),
+    // Risk columns (spec 12.1/12.2), all nullable: legacy and test trades have none.
+    atr: money("atr"),
+    initialStop: money("initial_stop"),
+    stopPrice: money("stop_price"),
+    targetPrice: money("target_price"),
+    highestPrice: money("highest_price"),
+    trailState: text("trail_state"),
+    qualityScore: numeric("quality_score", { precision: 5, scale: 3 }),
+    sector: text("sector"),
+    riskProfile: jsonb("risk_profile"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -182,3 +192,56 @@ export const fills = pgTable(
     index("fills_order_id_idx").on(t.orderId),
   ],
 );
+
+// Every change to a trade's stop (initial, breakeven, trail), so the trade page can show how it moved.
+export const stopHistory = pgTable(
+  "stop_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tradeId: uuid("trade_id")
+      .notNull()
+      .references(() => trades.id),
+    kind: text("kind").notNull(),
+    oldStop: money("old_stop"),
+    newStop: money("new_stop").notNull(),
+    /** The trade price that triggered the change. */
+    price: money("price"),
+    atr: money("atr"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("stop_history_trade_id_idx").on(t.tradeId, t.createdAt),
+    check("stop_history_kind_ck", sql`${t.kind} in ('initial','breakeven','trail')`),
+  ],
+);
+
+// Gemini's read of one article for one held or candidate symbol (negative / neutral / positive). Feeds the
+// news-reversal exit and the 48-hour entry recheck. One row per (article, symbol, prompt version).
+export const newsAssessments = pgTable(
+  "news_assessments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    newsItemId: uuid("news_item_id")
+      .notNull()
+      .references(() => newsItems.id),
+    symbol: text("symbol").notNull(),
+    direction: text("direction").notNull(),
+    conviction: numeric("conviction", { precision: 4, scale: 3 }).notNull(),
+    reason: text("reason"),
+    model: text("model").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("news_assessments_item_symbol_prompt_uq").on(t.newsItemId, t.symbol, t.promptVersion),
+    index("news_assessments_symbol_idx").on(t.symbol, t.createdAt.desc()),
+    check("news_assessments_direction_ck", sql`${t.direction} in ('negative','neutral','positive')`),
+  ],
+);
+
+// Per-key cache of SEC EDGAR data: 'tickers' (ticker to CIK map) and 'cik:<n>' (derived summary). 24 hour TTL.
+export const secCache = pgTable("sec_cache", {
+  key: text("key").primaryKey(),
+  payload: jsonb("payload").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+});
