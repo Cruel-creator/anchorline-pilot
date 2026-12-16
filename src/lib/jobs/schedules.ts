@@ -31,6 +31,8 @@ export const JOB_SCHEDULES: readonly JobSchedule[] = [
   { name: "post-close-wrap", job: "post-close-wrap", path: "/api/jobs/post-close-wrap", cron: "45 16 * * 1-5", guard: "session-day", lock: "lock:trading", maxStaleMs: 30 * MIN },
   { name: "daily-report", job: "daily-report", path: "/api/jobs/daily-report", cron: "30 8 * * 1-5", guard: "session-day", lock: "lock:report", maxStaleMs: 90 * MIN },
   { name: "daily-report-catchup", job: "daily-report", path: "/api/jobs/daily-report", cron: "0 9 * * 1-5", guard: "session-day", lock: "lock:report", maxStaleMs: 90 * MIN },
+  // Fridays after the close; guard none because a holiday Friday has no session but the week still needs its summary (the handler picks the week's last session).
+  { name: "weekly-summary", job: "weekly-summary", path: "/api/jobs/weekly-summary", cron: "45 16 * * 5", guard: "none", lock: "lock:report", maxStaleMs: 90 * MIN },
 ];
 
 /** Runner options for a job, read from its first schedule entry (a job's entries share guard, lock and stale limit). */

@@ -2,15 +2,20 @@ import { getDb } from "@/db/client";
 import { getAlpaca } from "@/lib/alpaca/client";
 import { ensureCalendarYears, loadSessions } from "@/lib/calendar/repository";
 import type { Session } from "@/lib/calendar/sessions";
+import { createGmailReportMailer, type ReportMailer } from "@/lib/mail/mailer";
 import { createBrokerAccountReader, type AccountReader } from "@/lib/public/account";
 import { etDateOf } from "@/lib/public/format";
 import { publicUrl } from "@/lib/publicUrl";
 import { createAlpacaBroker } from "@/lib/trading/broker";
 import type { ReportDb } from "./facts";
-import { ensureReport } from "./store";
+import { createPgDeliveryStore, deliverReport, type DeliveryStore } from "./deliver";
+import { createDailyCompose } from "./dailyCompose";
+import { ensureReport, REPORT_KIND } from "./store";
+import type { WriterLlm } from "./writing/writer";
 
 // daily-report handler core (RPT-02, D-07). Both schedules (08:30 and the 09:00 catch-up) reach this one function.
-// It builds and stores the report once per session date. Delivery is plan 03-03; nothing is sent from here.
+// It builds and stores the report once per session date, then delivers it (plan 03-03): one email per session date,
+// recorded as skipped_unconfigured when Gmail is not set up, never sent after the open unless forced.
 
 export interface DailyReportCtx {
   now: Date;
@@ -23,6 +28,12 @@ export interface DailyReportOverrides {
   sessions?: Session[];
   baseUrl?: string;
   includeTestRows?: boolean;
+  mailer?: ReportMailer;
+  store?: DeliveryStore;
+  /** Null forces the plain template; undefined uses Gemini when it is configured. */
+  writerLlm?: WriterLlm | null;
+  allowLate?: boolean;
+  retryAmbiguous?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -64,14 +75,39 @@ export async function runDailyReport(ctx: DailyReportCtx, overrides: DailyReport
     { sessionDate, buildMode: "scheduled", includeTestRows: overrides.includeTestRows },
   );
   const facts = (row.factPack ?? null) as { degraded?: string[]; bought?: unknown[]; sold?: unknown[]; open?: unknown[] } | null;
-  return {
+
+  const session = sessions.find((x) => x.date === sessionDate);
+  const mailer = overrides.mailer ?? createGmailReportMailer();
+  const delivered = await deliverReport(
+    {
+      store: overrides.store ?? createPgDeliveryStore(db),
+      mailer,
+      now: ctx.now,
+      compose: createDailyCompose({ baseUrl, llm: overrides.writerLlm }),
+    },
+    {
+      reportDate: sessionDate,
+      kind: REPORT_KIND,
+      openUtc: session ? session.openUtc : null,
+      allowLate: overrides.allowLate,
+      retryAmbiguous: overrides.retryAmbiguous,
+    },
+  );
+  const stats = {
     report: "ok",
     sessionDate,
     outcome,
-    status: row.status,
+    status: delivered.status,
+    delivery: delivered.delivery,
+    attempts: delivered.attempts,
+    mailConfigured: mailer.check().ok,
+    writer: delivered.writer ?? null,
     degraded: facts?.degraded ?? [],
     bought: facts?.bought?.length ?? 0,
     sold: facts?.sold?.length ?? 0,
     open: facts?.open?.length ?? 0,
   };
+  // A send attempted in this run that failed fails the job (the stored report is untouched); every other outcome is ok.
+  if (delivered.delivery === "failed") throw new Error(`DELIVERY_FAILED: attempt ${delivered.attempts} of the pre-open email failed`);
+  return stats;
 }

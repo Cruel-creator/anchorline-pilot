@@ -6,6 +6,7 @@ import { judgements, newsItems, reports, signals, trades } from "@/db/tables";
 import { buildFixtureSessions, FIXTURE_Q4_2026 } from "@/lib/calendar/fixtures";
 import { toSession } from "@/lib/calendar/sessions";
 import type { AccountReader } from "@/lib/public/account";
+import { createFakeMailer } from "@/lib/mail/fakeMailer";
 import { runDailyReport } from "./dailyReport";
 import { ReportFactsSchema, type ReportDb } from "./facts";
 import { ensureReport, latestReportDate, loadReportRow, REPORT_KIND } from "./store";
@@ -106,21 +107,24 @@ async function seedTrade(db: TestDb, o: SeedOpts) {
   return { news, trade: t };
 }
 
+// The daily handler now delivers: these tests never send, so the fake mailer reports "not configured".
+const NO_MAIL = createFakeMailer({ configured: false });
+
 const asDb = (tx: TestDb) => tx as unknown as ReportDb;
 
 describe("daily report on Neon (rolled back)", () => {
   it("builds one ready report from database rows, then a re-run changes nothing", async () => {
     await inRollbackTx(script, async (tx) => {
       await seedTrade(tx, { i: 1, status: "open", entryAt: "2026-11-02T15:10:00Z", qtyOpen: 10 });
-      const deps = { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE, includeTestRows: true };
+      const deps = { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE, mailer: NO_MAIL, writerLlm: null, includeTestRows: true };
 
       const first = await runDailyReport({ now: NOW }, deps);
-      expect(first).toMatchObject({ report: "ok", sessionDate: SESSION_DATE, outcome: "built", status: "ready", bought: 1 });
+      expect(first).toMatchObject({ report: "ok", sessionDate: SESSION_DATE, outcome: "built", status: "skipped_unconfigured", bought: 1 });
 
       const rows = await tx.select().from(reports).where(eq(reports.reportDate, SESSION_DATE));
       expect(rows).toHaveLength(1);
       const row = rows[0];
-      expect(row.status).toBe("ready");
+      expect(row.status).toBe("skipped_unconfigured");
       const facts = ReportFactsSchema.parse(row.factPack);
       expect(facts.bought).toHaveLength(1);
       expect(facts.bought[0].headline).toBe("ZZTEST report headline 1");
@@ -131,7 +135,7 @@ describe("daily report on Neon (rolled back)", () => {
       expect(row.bodyHtml).toContain("ZZTEST report headline 1");
 
       const second = await runDailyReport({ now: new Date(NOW.getTime() + 30 * 60_000) }, deps);
-      expect(second).toMatchObject({ outcome: "existing", status: "ready" });
+      expect(second).toMatchObject({ outcome: "existing", status: "skipped_unconfigured" });
       const [again] = await tx.select().from(reports).where(eq(reports.reportDate, SESSION_DATE));
       expect(again.updatedAt.getTime()).toBe(row.updatedAt.getTime());
       expect((again.factPack as { generatedAt: string }).generatedAt).toBe(facts.generatedAt);
@@ -140,8 +144,8 @@ describe("daily report on Neon (rolled back)", () => {
 
   it("a failed account read degrades the report instead of blocking it", async () => {
     await inRollbackTx(script, async (tx) => {
-      const out = await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader({ fail: true }), sessions: SESSIONS, baseUrl: BASE, includeTestRows: true });
-      expect(out).toMatchObject({ outcome: "built", status: "ready", degraded: ["account"] });
+      const out = await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader({ fail: true }), sessions: SESSIONS, baseUrl: BASE, mailer: NO_MAIL, writerLlm: null, includeTestRows: true });
+      expect(out).toMatchObject({ outcome: "built", status: "skipped_unconfigured", degraded: ["account"] });
       const row = await loadReportRow(asDb(tx), SESSION_DATE);
       expect(row?.bodyText).toContain("unavailable");
       expect(await latestReportDate(asDb(tx))).toBe(SESSION_DATE);
@@ -150,7 +154,7 @@ describe("daily report on Neon (rolled back)", () => {
 
   it("a date that is not a session builds nothing", async () => {
     await inRollbackTx(script, async (tx) => {
-      const out = await runDailyReport({ now: new Date("2026-11-07T13:30:00Z") }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE });
+      const out = await runDailyReport({ now: new Date("2026-11-07T13:30:00Z") }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE, mailer: NO_MAIL, writerLlm: null });
       expect(out).toEqual({ report: "not_a_session", sessionDate: "2026-11-07" });
       expect(await loadReportRow(asDb(tx), "2026-11-07")).toBeNull();
     });
@@ -209,7 +213,7 @@ describe("report sections on Neon (rolled back)", () => {
       });
       const out = await runDailyReport(
         { now: NOW },
-        { db: asDb(tx), reader: reader({ positions: [{ symbol: "ZZTEST", qty: "10", marketValue: "520.00" }] }), sessions: SESSIONS, baseUrl: BASE, includeTestRows: true },
+        { db: asDb(tx), reader: reader({ positions: [{ symbol: "ZZTEST", qty: "10", marketValue: "520.00" }] }), sessions: SESSIONS, baseUrl: BASE, mailer: NO_MAIL, writerLlm: null, includeTestRows: true },
       );
       expect(out).toMatchObject({ outcome: "built", bought: 1, sold: 1, open: 1 });
       const row = await loadReportRow(asDb(tx), SESSION_DATE);
@@ -231,7 +235,7 @@ describe("report sections on Neon (rolled back)", () => {
   it("excludes test rows unless asked", async () => {
     await inRollbackTx(script, async (tx) => {
       await seedTrade(tx, { i: 21, status: "open", entryAt: "2026-11-02T15:10:00Z", qtyOpen: 10 });
-      await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE });
+      await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE, mailer: NO_MAIL, writerLlm: null });
       const f = ReportFactsSchema.parse((await loadReportRow(asDb(tx), SESSION_DATE))?.factPack);
       expect(f.bought).toHaveLength(0);
       expect(f.open).toHaveLength(0);
@@ -241,7 +245,7 @@ describe("report sections on Neon (rolled back)", () => {
 
   it("a quiet window says so", async () => {
     await inRollbackTx(script, async (tx) => {
-      await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE });
+      await runDailyReport({ now: NOW }, { db: asDb(tx), reader: reader(), sessions: SESSIONS, baseUrl: BASE, mailer: NO_MAIL, writerLlm: null });
       const row = await loadReportRow(asDb(tx), SESSION_DATE);
       expect(row?.bodyText).toContain("No trades were opened or closed since the previous session's open");
     });

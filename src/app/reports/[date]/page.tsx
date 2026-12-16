@@ -100,6 +100,11 @@ export default async function ReportPage({ params }: { params: Promise<{ date: s
         <p className="mt-1 text-sm text-zinc-600" data-delivery={statusKey(found.row.status)}>
           Delivery: {DELIVERY_LABELS[found.row.status] ?? "Unknown"}
         </p>
+        <p className="mt-1 text-sm">
+          <a data-pdf-link href={`/reports/${facts.sessionDate}/pdf`} className="text-teal-700 underline underline-offset-2">
+            Download PDF
+          </a>
+        </p>
         <ReportSections facts={facts} />
       </article>
     </PublicPage>
