@@ -53,7 +53,7 @@ export async function probeModel(model: string, deps: Pick<GeminiDeps, "ai">): P
   } catch (err) {
     const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
     const message = err instanceof Error ? err.message : "";
-    if (status === 401 || status === 403 || /\b(401|403)\b|UNAUTHENTICATED|PERMISSION_DENIED/.test(message)) {
+    if (status === 401 || status === 403 || /\b(401|403)\b|UNAUTHENTICATED|PERMISSION_DENIED|API_KEY_INVALID|API key not valid/.test(message)) {
       return { available: false, reason: "auth" };
     }
     if (status === 404 || /\b404\b|NOT_FOUND/.test(message)) return { available: false, reason: "not-found" };
