@@ -33,7 +33,7 @@ export function PageShell({
   asOf: Date;
   now?: Date;
   width?: "narrow" | "wide";
-  children: ReactNode;
+  children?: ReactNode;
   dataView?: string;
 }) {
   const stamp = formatEtIst(asOf);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatEtIst, formatPct, formatQty, formatSignedUsd, formatUsd } from "@/lib/public/format";
 import type { OpenLine, ReportFacts, TradeLine } from "@/lib/reports/facts";
@@ -41,9 +42,9 @@ function TradeCard({ t, extra }: { t: TradeLine | OpenLine; extra?: ReactNode })
       </p>
       {extra}
       <p className="mt-1">
-        <a href={`/trades/${t.tradeId}`} className="text-teal-700 underline underline-offset-2">
+        <Link href={`/trades/${t.tradeId}`} className="text-teal-700 underline underline-offset-2">
           Full trace
-        </a>
+        </Link>
       </p>
     </li>
   );
@@ -61,9 +62,9 @@ function TradeList({ lines, omitted }: { lines: TradeLine[]; omitted: number }) 
       {omitted > 0 ? (
         <p className="text-zinc-500">
           and {omitted} more.{" "}
-          <a href="/trades" className="text-teal-700 underline underline-offset-2">
+          <Link href="/trades" className="text-teal-700 underline underline-offset-2">
             See all trades
-          </a>
+          </Link>
         </p>
       ) : null}
     </>

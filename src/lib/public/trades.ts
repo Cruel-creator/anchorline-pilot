@@ -344,7 +344,7 @@ export async function loadTradeTrace(
 export interface TradeListRow {
   tradeId: string;
   symbol: string;
-  statusKey: string;
+  status: string;
   statusLabel: string;
   headline: string | null;
   catalyst: string | null;
@@ -387,7 +387,7 @@ export async function loadTradeList(deps: { db: TradesDb }, opts: { limit?: numb
   return rows.map((r) => ({
     tradeId: r.id,
     symbol: r.symbol,
-    statusKey: r.status,
+    status: r.status,
     statusLabel: statusLabel(r.status),
     headline: r.headline,
     catalyst: r.catalyst,

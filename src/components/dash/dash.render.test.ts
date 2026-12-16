@@ -52,7 +52,7 @@ describe("shared components", () => {
     expect(renderToStaticMarkup(createElement(Pnl, { v: null }))).toContain("—");
   });
   it("page shell stamps freshness in ET and IST and has no form or button", () => {
-    const html = renderToStaticMarkup(createElement(PageShell, { title: "T", asOf: new Date("2026-12-16T15:00:00Z"), now: new Date("2026-12-16T15:02:00Z"), children: createElement(Kpi, { label: "NAV", value: "$1", tip: "Net asset value." }) }));
+    const html = renderToStaticMarkup(createElement(PageShell, { title: "T", asOf: new Date("2026-12-16T15:00:00Z"), now: new Date("2026-12-16T15:02:00Z") }, createElement(Kpi, { label: "NAV", value: "$1", tip: "Net asset value." })));
     expect(html).toContain("data-freshness");
     expect(html).toContain("10:00 ET / 20:30 IST");
     expect(html).toContain("2 min ago");

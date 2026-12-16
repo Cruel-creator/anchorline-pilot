@@ -58,3 +58,9 @@ export function etDayStart(dateEt: string): Date {
   const [y, m, d] = dateEt.split("-").map(Number);
   return new Date(new TZDate(y, m - 1, d, 0, 0, 0, "America/New_York").getTime());
 }
+
+/** Small dollar amounts with four decimals ("$0.0123"), for AI cost figures. */
+export function usd4(v: string | number | null | undefined): string {
+  const d = dec(v);
+  return d ? `${d.isNegative() ? "-" : ""}$${d.abs().toFixed(4)}` : "—";
+}

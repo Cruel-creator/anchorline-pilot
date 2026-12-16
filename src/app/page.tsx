@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getDb } from "@/db/client";
 import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
 import {
@@ -163,9 +164,9 @@ export default async function StatusPage() {
         <ul className="mt-2 space-y-1 text-sm">
           {VIEWS.map((v) => (
             <li key={v.href}>
-              <a href={v.href} className="font-medium text-accent underline underline-offset-2">
+              <Link href={v.href} className="font-medium text-accent underline underline-offset-2">
                 {v.label}
-              </a>{" "}
+              </Link>{" "}
               <span className="text-muted">{v.note}</span>
             </li>
           ))}

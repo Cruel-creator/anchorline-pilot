@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { distPct, type ExitChip, type ExitsTimeline as Timeline } from "@/lib/dash/exits";
 import { shortDate } from "@/lib/dash/fmt";
 import { Empty, Term } from "./ui";
@@ -13,9 +14,9 @@ function Chip({ c, compact }: { c: ExitChip; compact: boolean }) {
       className={`rounded-md border px-2.5 py-1.5 text-xs ${c.overdue ? "border-neg bg-neg-soft text-neg" : "border-line bg-white text-ink"}`}
     >
       <p className="flex items-center justify-between gap-3">
-        <a href={`/trades/${c.tradeId}`} className="font-semibold underline-offset-2 hover:underline">
+        <Link href={`/trades/${c.tradeId}`} className="font-semibold underline-offset-2 hover:underline">
           {c.symbol}
-        </a>
+        </Link>
         <span className={c.overdue ? "font-semibold" : "text-muted"}>
           {c.overdue ? "Overdue" : `Day ${c.dayK} of ${c.dayN}`}
         </span>
