@@ -99,7 +99,7 @@ export function nextWatermark(current: Date | null, seen: Date[]): Date | null {
 }
 
 /**
- * Polls Alpaca ascending from the stored cursor, stores each article once (ON CONFLICT DO NOTHING on
+ * Polls Alpaca newest-first from the stored cursor, stores each article once (ON CONFLICT DO NOTHING on
  * alpaca_news_id) and advances the cursor, all in one transaction (NEWS-01, NEWS-04).
  */
 export async function ingestNews(
@@ -117,7 +117,10 @@ export async function ingestNews(
     end,
     limit: opts.maxArticles,
     includeContent: true,
-    sort: "asc",
+    // Newest first. Ascending order with a 100-article cap got stuck: when more than 100 older articles
+    // were re-updated inside the window, every poll returned the same already-stored 100 and the cursor
+    // never moved past them, so fresh news was never seen. Descending always reaches the latest articles.
+    sort: "desc",
   });
 
   const mapped: NewsItemInsert[] = [];

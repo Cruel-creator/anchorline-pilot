@@ -112,7 +112,7 @@ describe("ingestNews", () => {
     const f = fakeDeps([[article({ id: -1 }), article({ id: -2, updatedAt: new Date("2026-12-15T14:55:00Z") })]]);
     const r = await ingestNews(f.deps, { maxArticles: 100, cursorName: "n" });
     expect(r).toMatchObject({ fetched: 2, inserted: 2, duplicates: 0, watermark: "2026-12-15T14:55:00.000Z" });
-    expect(f.calls[0].sort).toBe("asc");
+    expect(f.calls[0].sort).toBe("desc");
     expect(f.calls[0].limit).toBe(100);
     expect(f.ids.size).toBe(2);
   });
