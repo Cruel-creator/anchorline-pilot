@@ -11,7 +11,7 @@ export function TopBar() {
           <span className="text-sm font-medium text-accent">Pilot</span>
         </Link>
         <span
-          className="rounded border border-accent px-1.5 py-0.5 text-[0.6875rem] font-semibold uppercase tracking-wider text-accent"
+          className="rounded border border-accent-2/40 bg-accent-2-soft px-1.5 py-0.5 text-[0.6875rem] font-semibold uppercase tracking-wider text-accent-2"
           title="All trades are on a paper (simulated) account. No real money."
         >
           Paper trading

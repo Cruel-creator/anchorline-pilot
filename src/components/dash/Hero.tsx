@@ -139,7 +139,7 @@ export function RangeChips({ base, range }: { base: string; range: RangeKey }) {
           href={r.key === "all" ? base : `${base}?range=${r.key}`}
           scroll={false}
           aria-current={range === r.key ? "true" : undefined}
-          className={`inline-flex min-h-9 min-w-10 items-center justify-center rounded-full px-3 text-sm font-semibold ${range === r.key ? "bg-accent-soft text-accent" : "text-muted hover:text-ink"}`}
+          className={`inline-flex min-h-9 min-w-10 items-center justify-center rounded-full px-3 text-sm font-semibold transition-colors ${range === r.key ? "bg-accent-soft text-accent shadow-[inset_0_-2px_0_var(--accent-2)]" : "text-muted hover:bg-accent-soft/60 hover:text-ink"}`}
         >
           {r.label}
         </Link>
@@ -151,7 +151,7 @@ export function RangeChips({ base, range }: { base: string; range: RangeKey }) {
 /** The big number, with the change since the start directly beneath it. */
 export function HeroFigure({ label, tip, value, pnl, pct, foot, dataAttr }: { label: string; tip?: string; value: string; pnl: string | null; pct: string | null; foot?: ReactNode; dataAttr?: string }) {
   return (
-    <section {...(dataAttr ? { [dataAttr]: "" } : {})} data-hero>
+    <section {...(dataAttr ? { [dataAttr]: "" } : {})} data-hero className="hero-wash">
       <p className="text-sm font-medium text-muted">{tip ? <Term tip={tip}>{label}</Term> : label}</p>
       <p data-hero-value className="mt-1 text-5xl font-semibold leading-none tracking-tight text-ink sm:text-7xl">
         {value}
@@ -168,7 +168,7 @@ export function HeroFigure({ label, tip, value, pnl, pct, foot, dataAttr }: { la
 /** A quiet card: no shadow, softer border, small heading, generous padding. */
 export function QuietCard({ title, tip, aside, children, className = "" }: { title?: string; tip?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-2xl border border-line/80 bg-card px-5 py-5 sm:px-6 ${className}`}>
+    <section data-reveal className={`lift rounded-2xl border border-line/80 bg-card px-5 py-5 sm:px-6 ${className}`}>
       {title ? (
         <header className="mb-3 flex items-baseline justify-between gap-3">
           <h2 className="text-sm font-semibold text-ink">{tip ? <Term tip={tip}>{title}</Term> : title}</h2>

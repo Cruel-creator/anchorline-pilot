@@ -120,6 +120,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
         <Kpi label="Day P&L" tip="Change in NAV since the previous close." value={<Pnl v={core.dayPnl} />} sub="vs last close" />
         <Kpi label="Week P&L" tip="Change in NAV since the close before this week began." value={<Pnl v={core.weekPnl} />} sub="since Monday" />
         <Kpi
+          tone="amber"
           label="Open risk"
           tip="How much we lose if every stop is hit, counting only positions that have a stop."
           value={risk.usd ? usd0(risk.usd) : "—"}
@@ -134,6 +135,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
         <Kpi label="Cash" tip="Cash as a share of NAV. It can never go below zero." value={cashPct ? `${dec(cashPct)!.times(100).toFixed(1)}%` : "—"} sub={cash ? usd0(cash.toFixed(2)) : "unavailable"} />
         <Kpi label="Completed" tip="Trades bought and sold. The pilot needs 20." value={`${stats.n} of ${COMPLETED_TARGET}`} sub={stats.winRate !== null ? `${pct(stats.winRate)} win rate` : "no closed trade yet"} />
         <Kpi
+          tone="amber"
           label="AI cost today"
           tip="Gemini spend since midnight ET, from the token ledger."
           value={usd4(costOnDay(usage, core.todayEt))}

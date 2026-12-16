@@ -58,7 +58,7 @@ export function PageShell({
 
 export function Card({ title, tip, aside, children, className = "", id }: { title?: string; tip?: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section id={id} className={`rounded-lg border border-line bg-card shadow-[0_1px_2px_rgba(17,24,39,0.04)] ${className}`}>
+    <section id={id} data-reveal className={`lift rounded-lg border border-line bg-card shadow-[0_1px_2px_rgba(17,24,39,0.04)] ${className}`}>
       {title ? (
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
           <h2 className="text-sm font-semibold text-ink">{tip ? <Term tip={tip}>{title}</Term> : title}</h2>
@@ -89,9 +89,9 @@ export function PctPnl({ v, className = "" }: { v: string | null | undefined; cl
   return <span className={`${TONE[pnlTone(v)]} ${className}`}>{formatPct(v)}</span>;
 }
 
-export function Kpi({ label, tip, value, sub, big = false }: { label: string; tip?: string; value: ReactNode; sub?: ReactNode; big?: boolean }) {
+export function Kpi({ label, tip, value, sub, big = false, tone = "teal" }: { label: string; tip?: string; value: ReactNode; sub?: ReactNode; big?: boolean; tone?: "teal" | "amber" }) {
   return (
-    <div className="min-w-0 rounded-lg border border-line bg-card px-3.5 py-3">
+    <div data-reveal data-tone={tone} className="kpi lift min-w-0 rounded-lg border px-3.5 py-3">
       <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">{tip ? <Term tip={tip}>{label}</Term> : label}</p>
       <p data-kpi-value className={`mt-1 font-semibold leading-tight text-ink ${big ? "text-3xl sm:text-4xl" : "text-xl"}`}>{value}</p>
       {sub ? <p className="mt-0.5 text-xs text-muted">{sub}</p> : null}

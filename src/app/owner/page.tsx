@@ -85,7 +85,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
           const row = board.rows.find((r) => r.key === l.key);
           const status: ScoreStatus = row?.status ?? "unknown";
           return (
-            <li key={l.key} data-light={l.key} data-status={status} className="rounded-2xl border border-line/80 bg-card px-4 py-3">
+            <li key={l.key} data-light={l.key} data-status={status} data-reveal className="lift rounded-2xl border px-4 py-3">
               <p className="text-xs text-muted">{l.label}</p>
               <p className={`mt-1 text-sm font-semibold ${LIGHT_TONE[status]}`}>
                 <span aria-hidden>{SYM[status]}</span> {WORD[status]}

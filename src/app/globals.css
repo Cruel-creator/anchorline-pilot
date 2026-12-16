@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-/* Anchorline design system: calm trading desk. One teal accent, green and red only for P&L, neutral greys. */
+/* Anchorline design system: calm trading desk. Teal is the primary accent, a warm amber secondary marks highlights,
+   soft tints colour cards and pills. Green and red are reserved for P&L (and breaches). Text pairs are AA (4.5:1). */
 :root {
   --bg: #fafaf7;
   --card: #ffffff;
@@ -17,6 +18,14 @@
   --warn-soft: #fef3c7;
   --neg-soft: #fee2e2;
   --pos-soft: #dcfce7;
+  /* Secondary accent: amber for highlights (#854d0e on #fef3c7 is 6.1:1). */
+  --accent-2: #854d0e;
+  --accent-2-soft: #fef3c7;
+  /* Soft tints for KPI cards, safety pills and the hero wash. */
+  --tint-teal: #eef7f6;
+  --tint-amber: #fdf7e4;
+  --tint-line-teal: #cfe6e3;
+  --tint-line-amber: #efe1b0;
 }
 
 @theme inline {
@@ -34,6 +43,8 @@
   --color-neg-soft: var(--neg-soft);
   --color-pos-soft: var(--pos-soft);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-2: var(--accent-2);
+  --color-accent-2-soft: var(--accent-2-soft);
   --color-line-strong: var(--line-strong);
   --font-sans: var(--font-inter), Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-serif: var(--font-serif-title), "Source Serif 4", Georgia, "Times New Roman", serif;
@@ -150,6 +161,62 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
+/* Cards lift slightly on hover; table rows get a teal edge. Transitions are off under reduced motion. */
+.lift {
+  transition:
+    box-shadow 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s ease;
+}
+.lift:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 4px 14px -6px rgba(15, 118, 110, 0.28);
+  transform: translateY(-1px);
+}
+.dtable tbody td {
+  transition: background-color 0.15s ease;
+}
+.dtable tbody tr:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+[data-trade-row] {
+  transition: background-color 0.15s ease;
+}
+
+/* KPI cards: teal tint by default, amber for the cost and risk figures. */
+.kpi {
+  background: var(--tint-teal);
+  border-color: var(--tint-line-teal);
+}
+.kpi[data-tone="amber"] {
+  background: var(--tint-amber);
+  border-color: var(--tint-line-amber);
+}
+
+/* Soft wash behind the hero number on the owner and family pages. */
+.hero-wash {
+  background:
+    radial-gradient(60% 120% at 0% 0%, var(--tint-teal) 0%, transparent 70%),
+    radial-gradient(40% 90% at 100% 0%, var(--tint-amber) 0%, transparent 70%);
+  border-radius: 1.25rem;
+  padding: 1.25rem 1.25rem 1rem;
+  margin-inline: -0.25rem;
+}
+
+/* Safety pills tinted by status (text colours come from the status classes). */
+[data-light] {
+  border-color: var(--tint-line-teal);
+  background: var(--tint-teal);
+}
+[data-light][data-status="unknown"] {
+  background: var(--tint-amber);
+  border-color: var(--tint-line-amber);
+}
+[data-light][data-status="fail"] {
+  background: var(--neg-soft);
+  border-color: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -186,6 +253,12 @@ details > summary::-webkit-details-marker {
   --warn-soft: #33290d;
   --neg-soft: #3d1a1a;
   --pos-soft: #10301c;
+  --accent-2: #fcd34d;
+  --accent-2-soft: #33290d;
+  --tint-teal: #12302e;
+  --tint-amber: #2b2410;
+  --tint-line-teal: #1d4a46;
+  --tint-line-amber: #4a3d14;
   --head: #1c232d;
   --hover: #1a212b;
   --color-white: #151b23;
@@ -259,6 +332,12 @@ details > summary::-webkit-details-marker {
   border: 0;
   border-radius: 0;
   padding: 6px 10px;
+}
+.desk .lift:hover {
+  box-shadow: 0 4px 14px -6px rgba(45, 212, 191, 0.35);
+}
+.desk [data-kpis] > div.lift:hover {
+  transform: none;
 }
 .desk [data-kpis] [data-kpi-value] {
   font-size: 1.0625rem;
