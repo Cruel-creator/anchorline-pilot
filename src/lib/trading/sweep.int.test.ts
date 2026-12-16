@@ -611,6 +611,7 @@ describe("reconcile-close and the trade tick order", () => {
           sw: LIVE,
           sleep: noSleep,
           tradeIds: [x.tradeId],
+          risk: null,
           drain: { signalIds: [sig.signalId] },
         },
       );

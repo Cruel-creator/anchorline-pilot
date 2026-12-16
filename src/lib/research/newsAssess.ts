@@ -2,6 +2,7 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { getDb } from "@/db/client";
 import { newsAssessments, newsItems } from "@/db/tables";
+import { getGeminiEnv } from "@/lib/env";
 import { callStructured, createGeminiDeps, type GeminiDeps } from "@/lib/llm/client";
 import { buildJudgementInput } from "@/lib/llm/judgement";
 import { safeErrorText } from "@/lib/redact";
@@ -56,6 +57,15 @@ export function createGeminiAssessPort(model: string, deps?: GeminiDeps): Assess
     );
     return { data: res.ok && res.data ? res.data : null, model };
   };
+}
+
+/** Gemini reader on the classifier model, or null when no Gemini key is configured. */
+export function defaultAssessPort(): AssessPort | null {
+  try {
+    return createGeminiAssessPort(getGeminiEnv().CLASSIFIER_MODEL);
+  } catch {
+    return null;
+  }
 }
 
 export type AssessmentRow = typeof newsAssessments.$inferSelect;

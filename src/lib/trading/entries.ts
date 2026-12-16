@@ -5,7 +5,12 @@ import { currentSession, type Session } from "@/lib/calendar/sessions";
 import type { Clock } from "@/lib/clock";
 import { safeErrorText } from "@/lib/redact";
 import type { BrokerPort } from "./broker";
-import { evaluateEntry, snapshotDigest, type Decision, type Snapshot } from "./risk";
+import { sectorOf } from "@/lib/research/sectors";
+import type { ProfileArgs, RiskProfile } from "@/lib/research/profile";
+import { evaluateGuards } from "./guards";
+import { loadGuardHistory, loadRegime, loadTradedNewsItems, sectorExposures } from "./guardData";
+import { evaluateEntry, snapshotDigest, type Check, type Decision, type Snapshot } from "./risk";
+import { easternDate } from "./exits";
 import type { ActiveRules } from "./rules";
 import { placeEntry, type PlaceResult } from "./orders";
 import type { SwitchState } from "./switch";
@@ -69,8 +74,14 @@ export async function buildSnapshot(args: {
   };
 }
 
+/** Company risk profile and market regime sources. Absent (null or undefined) only in legacy tests: production always supplies them. */
+export interface RiskDeps {
+  buildProfile: (args: ProfileArgs) => Promise<RiskProfile>;
+}
+
 export interface DrainDeps {
   db: Db;
+  risk?: RiskDeps | null;
   broker: BrokerPort;
   clock: Clock;
   sessions: readonly Session[];
@@ -155,6 +166,8 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
   if (candidates.length === 0) return stats;
 
   let snap: Snapshot;
+  let guardHistory: Awaited<ReturnType<typeof loadGuardHistory>> | null = null;
+  let regime: Awaited<ReturnType<typeof loadRegime>> | null = null;
   try {
     snap = await buildSnapshot({ db, broker, now, sessions });
   } catch (err) {
@@ -177,7 +190,7 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
 
     const signalAgeMinutes = (now.getTime() - news.publishedAt.getTime()) / 60_000;
     const candidateSnap: Snapshot = { ...snap, quote, asset };
-    const decision: Decision = evaluateEntry(
+    let decision: Decision = evaluateEntry(
       { symbol, score: signal.score ?? "0", signalAgeMinutes },
       candidateSnap,
       rules.config,
@@ -185,6 +198,84 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
     if (!decision.approved && decision.retryable) {
       stats.retryable_skipped += 1;
       continue;
+    }
+
+    // Company check, stops, risk-based sizing, cooldowns and breakers (spec 12.1 to 12.3). Only for an entry the
+    // plain gate already approved, so no data is fetched for signals that fail on the basics. This second pass can
+    // only shrink the order or block it.
+    let profile: RiskProfile | null = null;
+    if (decision.approved && deps.risk) {
+      try {
+        profile = await deps.risk.buildProfile({
+          symbol,
+          newsItemId: news.id,
+          catalystType: judgement.catalystType,
+          headline: news.headline,
+          entryPrice: decision.limitPrice ?? "",
+        });
+        guardHistory ??= await loadGuardHistory(db, easternDate(now));
+        regime ??= await loadRegime(broker);
+        const traded = await loadTradedNewsItems(db, news.id, symbol);
+        const extra: Check[] = [
+          { name: "company_profile", pass: true, value: `quality ${profile.quality.score}`, limit: null, detail: profile },
+          ...profile.blocks.map((b): Check => ({ name: `company_${b.code}`, pass: false, value: b.reason, limit: "no earnings or fresh negative news", note: b.code })),
+          ...evaluateGuards({
+            symbol,
+            source: news.source,
+            catalyst: judgement.catalystType,
+            sector: sectorOf(symbol),
+            newsItemId: news.id,
+            today: easternDate(now),
+            sessions,
+            closed: guardHistory.closed,
+            tradedNewsItemIds: traded,
+            exposures: sectorExposures(candidateSnap),
+            equity: candidateSnap.account.equity,
+            newNotional: decision.notional ?? "0",
+            entriesThisTick: stats.approved,
+            prevCloseEquity: guardHistory.prevCloseEquity,
+            threeSessionsAgoEquity: guardHistory.threeSessionsAgoEquity,
+            spyChange: regime.spyChange,
+            vixyChange: regime.vixyChange,
+          }),
+        ];
+        decision = evaluateEntry(
+          {
+            symbol,
+            score: signal.score ?? "0",
+            signalAgeMinutes,
+            risk: { stopDistance: profile.stop?.distance ?? null, qualityMultiplier: String(profile.quality.multiplier) },
+            extra,
+          },
+          candidateSnap,
+          rules.config,
+        );
+      } catch (err) {
+        // Fail closed: if the risk pass itself breaks, the entry waits for the next tick.
+        stats.infra_errors += 1;
+        stats.alerts.push(`risk:${symbol}: ${safeErrorText(err).slice(0, 100)}`);
+        continue;
+      }
+      if (!decision.approved && decision.retryable) {
+        // A breaker or a data outage: keep the signal queued, but write the block down once per distinct reason.
+        stats.retryable_skipped += 1;
+        const signature = decision.checks.filter((c) => !c.pass).map((c) => `${c.name}:${c.note ?? ""}`).join("|");
+        const [last] = await db.select({ checks: riskDecisions.checks }).from(riskDecisions).where(eq(riskDecisions.signalId, signal.id)).orderBy(desc(riskDecisions.createdAt)).limit(1);
+        const lastSig = ((last?.checks as Check[] | undefined) ?? []).filter((c) => !c.pass).map((c) => `${c.name}:${c.note ?? ""}`).join("|");
+        if (signature !== lastSig) {
+          await db.insert(riskDecisions).values({
+            signalId: signal.id,
+            intent: { kind: "entry", mode: live ? "live" : "shadow", symbol, qty: 0, blocked: "transient", score: signal.score, profile },
+            snapshotDigest: snapshotDigest(candidateSnap, symbol),
+            checks: decision.checks,
+            approved: false,
+            adjustedQty: 0,
+            ruleVersionId: rules.id,
+          });
+          stats.decisions += 1;
+        }
+        continue;
+      }
     }
 
     const mode = live ? "live" : "shadow";
@@ -201,6 +292,7 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
           notional: decision.notional,
           score: signal.score,
           signalAgeMinutes: Math.round(signalAgeMinutes * 10) / 10,
+          ...(profile ? { profile, sector: sectorOf(symbol) } : {}),
         },
         snapshotDigest: snapshotDigest(candidateSnap, symbol),
         checks: decision.checks,
@@ -239,6 +331,7 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
         checks: decision.checks,
         equity: candidateSnap.account.equity,
         cash: candidateSnap.account.cash,
+        profile,
       });
       if (result.status === "submitted" || result.status === "adopted") stats.placed += 1;
       else if (result.status === "already_placed") stats.already_placed += 1;
@@ -264,6 +357,7 @@ export interface ApprovedEntry {
   checks: Decision["checks"];
   equity: string;
   cash: string;
+  profile?: RiskProfile | null;
 }
 
 async function placeApprovedEntry(deps: DrainDeps, e: ApprovedEntry): Promise<PlaceResult> {
@@ -302,8 +396,12 @@ async function placeApprovedEntry(deps: DrainDeps, e: ApprovedEntry): Promise<Pl
           qty: decision.qty,
           limit_price: decision.limitPrice,
           notional: decision.notional,
+          ...(decision.sizing?.riskQty !== undefined ? { risk_qty: decision.sizing.riskQty, stop_distance: decision.sizing.stopDistance } : {}),
         },
       },
+      ...(e.profile
+        ? { risk: { atr: e.profile.atr, qualityScore: String(e.profile.quality.score), sector: sectorOf(symbol), profile: e.profile } }
+        : {}),
     },
   );
 }

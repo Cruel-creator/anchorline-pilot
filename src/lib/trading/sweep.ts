@@ -12,6 +12,7 @@ import { cancelWorkingOrder, placeExit, type OrderCtx } from "./orders";
 import { evaluateExit, snapshotDigest } from "./risk";
 import type { ActiveRules } from "./rules";
 import type { SwitchState } from "./switch";
+import type { StopExitReason } from "./stops";
 import { syncBroker } from "./sync";
 
 // Exit sweep (EXIT-02, EXIT-04, D-21, D-22). For every due trade: cancel each working order on the symbol, confirm
@@ -40,6 +41,8 @@ export interface SweepDeps {
   msLeft?: () => number;
   /** Tests only: restrict the sweep to these trades (the database is shared, D-24). */
   tradeIds?: string[];
+  /** Price and news exits decided this tick by stopEval (stop, trail, target, gap, news_reversal). */
+  stopTriggers?: ReadonlyMap<string, StopExitReason>;
 }
 
 export interface SweepStats {
@@ -68,6 +71,16 @@ async function poll(
   return last;
 }
 
+/**
+ * A stop, trail, target, gap or news-reversal trigger makes the trade due now. The 3-session deadline always wins:
+ * a deadline or overdue exit keeps its own reason. A plain "time" exit is replaced by the more specific reason.
+ */
+export function withStopTrigger(due: DueResult, trigger: StopExitReason | null, status: string): DueResult {
+  if (!trigger || status !== "open") return due;
+  if (due.due && (due.reason === "deadline" || due.reason === "overdue")) return due;
+  return { due: true, reason: trigger, maxAttempts: 2, overdue: false, minutesToClose: due.minutesToClose };
+}
+
 export async function runExitSweep(deps: SweepDeps): Promise<SweepStats> {
   const { db, broker, sessions, rules, sw, clock } = deps;
   const sleep = deps.sleep ?? defaultSleep;
@@ -89,7 +102,11 @@ export async function runExitSweep(deps: SweepDeps): Promise<SweepStats> {
   const evaluated = candidates
     .map((trade) => ({
       trade,
-      due: dueExit({ trade: { exitByDate: trade.exitByDate, plannedExitDate: trade.plannedExitDate }, now: clock.now(), sessions, rules: rules.config }),
+      due: withStopTrigger(
+        dueExit({ trade: { exitByDate: trade.exitByDate, plannedExitDate: trade.plannedExitDate }, now: clock.now(), sessions, rules: rules.config }),
+        deps.stopTriggers?.get(trade.id) ?? null,
+        trade.status,
+      ),
     }))
     .filter((e) => e.due.due)
     .sort((a, b) => Number(b.due.overdue) - Number(a.due.overdue) || (a.trade.exitByDate ?? "").localeCompare(b.trade.exitByDate ?? ""));

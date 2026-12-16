@@ -203,6 +203,8 @@ export interface PlaceEntryArgs {
   rationale: string;
   scoreComponents: Record<string, unknown>;
   gateResults: Record<string, unknown>;
+  /** Company risk data stored on the trade (spec 12.1/12.2). The stop itself is set from the fill price at sync. */
+  risk?: { atr: string | null; qualityScore: string; sector: string; profile: unknown };
 }
 
 export async function placeEntry(ctx: OrderCtx, args: PlaceEntryArgs): Promise<PlaceResult> {
@@ -229,6 +231,9 @@ export async function placeEntry(ctx: OrderCtx, args: PlaceEntryArgs): Promise<P
         scoreComponents: args.scoreComponents,
         gateResults: args.gateResults,
         ruleVersionId: args.ruleVersionId,
+        ...(args.risk
+          ? { atr: args.risk.atr, qualityScore: args.risk.qualityScore, sector: args.risk.sector, riskProfile: args.risk.profile as never }
+          : {}),
       })
       .onConflictDoNothing({ target: trades.signalId })
       .returning({ id: trades.id });

@@ -8,9 +8,13 @@ import type { Session } from "@/lib/calendar/sessions";
 import { systemClock, type Clock } from "@/lib/clock";
 import { safeErrorText } from "@/lib/redact";
 import { createAlpacaBroker, type BrokerPort } from "./broker";
-import { drainSignals, type DrainOpts, type DrainStats } from "./entries";
+import { drainSignals, type DrainOpts, type DrainStats, type RiskDeps } from "./entries";
+import { applyStreakRule, type StreakResult } from "./guardData";
+import { createRiskDeps } from "./riskDeps";
+import { evaluateStops, type StopEvalStats } from "./stopEval";
 import { recoverIntents, type RecoveryStats } from "./orders";
 import { loadActiveRules } from "./rules";
+import type { StopExitReason } from "./stops";
 import { runExitSweep, type SweepStats } from "./sweep";
 import { resolveSwitch, type SwitchState } from "./switch";
 import { syncBroker, type SyncStats } from "./sync";
@@ -37,6 +41,8 @@ export interface TradeTickOverrides {
   tradeIds?: string[];
   /** Tests only: milliseconds left in the tick's budget. */
   msLeft?: () => number;
+  /** Company check sources. Omit for production wiring; null disables the risk pass (legacy tests only). */
+  risk?: RiskDeps | null;
 }
 
 export interface TradeTickRun {
@@ -117,6 +123,26 @@ export async function executeTradeTick(ctx: TradeTickCtx, o: TradeTickOverrides 
   } catch (err) {
     alerts.push(`sync_error: ${safeErrorText(err).slice(0, 120)}`);
   }
+  // Losing-streak rule (spec 12.3): may append an automatic rule version; it takes effect from the next session.
+  let streak: StreakResult | { failed: true } = { failed: true };
+  try {
+    streak = await applyStreakRule(db, { now: clock.now(), sessions });
+  } catch (err) {
+    alerts.push(`streak_error: ${safeErrorText(err).slice(0, 120)}`);
+  }
+
+  // Stops (spec 12.2): ratchet each open trade's stop at the latest trade price and collect the exits that are due.
+  let stopEval: StopEvalStats | { failed: true } = { failed: true };
+  let stopTriggers: ReadonlyMap<string, StopExitReason> | undefined;
+  try {
+    const r = await evaluateStops({ db, broker, sessions, clock, ...(o.tradeIds ? { tradeIds: o.tradeIds } : {}) });
+    stopEval = r.stats;
+    stopTriggers = r.triggers;
+    for (const a of r.stats.alerts) alerts.push(a);
+  } catch (err) {
+    alerts.push(`stop_eval_error: ${safeErrorText(err).slice(0, 120)}`);
+  }
+
   let exitSweep: SweepStats | { failed: true } = { failed: true };
   try {
     exitSweep = await runExitSweep({
@@ -127,6 +153,7 @@ export async function executeTradeTick(ctx: TradeTickCtx, o: TradeTickOverrides 
       sw: effective,
       clock,
       msLeft,
+      ...(stopTriggers ? { stopTriggers } : {}),
       ...(o.sleep ? { sleep: o.sleep } : {}),
       ...(o.tradeIds ? { tradeIds: o.tradeIds } : {}),
     });
@@ -140,7 +167,16 @@ export async function executeTradeTick(ctx: TradeTickCtx, o: TradeTickOverrides 
   if (safety?.ok) {
     try {
       drain = await drainSignals(
-        { db, broker, clock, sessions, rules, sw: effective, ...(o.sleep ? { sleep: o.sleep } : {}) },
+        {
+          db,
+          broker,
+          clock,
+          sessions,
+          rules,
+          sw: effective,
+          risk: o.risk === undefined ? createRiskDeps({ db, broker, clock }) : o.risk,
+          ...(o.sleep ? { sleep: o.sleep } : {}),
+        },
         o.drain ?? {},
       );
       for (const a of drain.alerts) alerts.push(a);
@@ -160,6 +196,8 @@ export async function executeTradeTick(ctx: TradeTickCtx, o: TradeTickOverrides 
     safety,
     recovery,
     sync,
+    streak,
+    stopEval,
     exitSweep,
     entries_blocked: entriesBlocked,
     drain,

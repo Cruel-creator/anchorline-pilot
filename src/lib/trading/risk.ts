@@ -115,6 +115,8 @@ export interface Check {
   note?: string;
   /** A failure that may clear on a later tick (a breaker, a data outage): the signal stays queued. */
   transient?: boolean;
+  /** Structured evidence stored with the decision (for example the company risk profile). */
+  detail?: unknown;
 }
 
 export interface Sizing {

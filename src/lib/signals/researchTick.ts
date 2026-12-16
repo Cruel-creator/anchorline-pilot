@@ -7,6 +7,8 @@ import { getGeminiEnv } from "@/lib/env";
 import { callStructured as geminiCall, createGeminiDeps, type GeminiDeps } from "@/lib/llm/client";
 import { ingestNews, type IngestResult } from "@/lib/news/ingest";
 import { safeErrorText } from "@/lib/redact";
+import { assessHeldNews, type HeldNewsStats } from "@/lib/research/heldNews";
+import { defaultAssessPort, type AssessPort } from "@/lib/research/newsAssess";
 import { loadActiveRules } from "@/lib/trading/rules";
 import { dbTrust, judgePending, type CallStructured, type PendingStats, type TrustLookup } from "./judge";
 
@@ -33,6 +35,8 @@ export interface ResearchOverrides {
   limit?: number;
   concurrency?: number;
   maxArticles?: number;
+  /** Direction reader for held-symbol news (defaults to Gemini). Null skips the thesis watch. */
+  assess?: AssessPort | null;
 }
 
 export interface ResearchRun {
@@ -86,8 +90,18 @@ export async function executeResearchTick(ctx: ResearchCtx, o: ResearchOverrides
     errors.push(`judge: ${safeErrorText(err)}`);
   }
 
+  // Thesis watch: store the direction of new articles on held symbols. Not fatal: a failure only delays a reversal exit.
+  let held: HeldNewsStats | null = null;
+  try {
+    const port = o.assess === undefined ? defaultAssessPort() : o.assess;
+    if (port) held = await assessHeldNews(db, port, { now: clock.now(), ...(o.allowNegativeIds ? { negativeIds: true } : {}) });
+  } catch {
+    held = null;
+  }
+
   const stats: Record<string, unknown> = {
     rule_version: rules.version,
+    held_news: held,
     shadow: true,
     ingest: ingest
       ? { fetched: ingest.fetched, inserted: ingest.inserted, duplicates: ingest.duplicates, watermark: ingest.watermark }

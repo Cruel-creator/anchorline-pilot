@@ -1,11 +1,12 @@
 import Decimal from "decimal.js";
 import { and, eq, inArray, like } from "drizzle-orm";
 import type { getDb } from "@/db/client";
-import { fills, orders, trades } from "@/db/tables";
+import { fills, orders, stopHistory, trades } from "@/db/tables";
 import type { Session } from "@/lib/calendar/sessions";
 import type { BrokerOrder, BrokerPort, FillActivity } from "./broker";
 import { computeExitDates } from "./exits";
 import { computePnl, type PnlFill } from "./pnl";
+import { computeInitialStop } from "./stops";
 
 // Orders and fills sync (EXIT-01, EXIT-05, D-20). Reads the broker (read-only calls only), stores order state and
 // FILL activities idempotently, and moves trades through pending_entry -> open -> pending_exit -> closed from
@@ -245,6 +246,9 @@ export async function syncBroker(deps: SyncDeps): Promise<SyncStats> {
           alert(`exit_dates_unavailable:${t.symbol}`);
           continue;
         }
+        // The stop comes from the real fill price and the ATR recorded at entry (spec 12.2). A trade without an
+        // ATR (legacy or test) simply has no price stop; the 3-session deadline still applies to it.
+        const stop = t.atr && pnl.avg_entry ? computeInitialStop({ entry: pnl.avg_entry, atr: t.atr, quality: t.qualityScore ?? "1" }) : null;
         await db
           .update(trades)
           .set({
@@ -254,8 +258,12 @@ export async function syncBroker(deps: SyncDeps): Promise<SyncStats> {
             qtyOpen: net.toNumber(),
             exitByDate: dates.exitByDate,
             plannedExitDate: dates.plannedExitDate,
+            ...(stop ? { initialStop: stop.stopPrice, stopPrice: stop.stopPrice, targetPrice: stop.targetPrice, highestPrice: pnl.avg_entry, trailState: null } : {}),
           })
           .where(eq(trades.id, t.id));
+        if (stop) {
+          await db.insert(stopHistory).values({ tradeId: t.id, kind: "initial", oldStop: null, newStop: stop.stopPrice, price: pnl.avg_entry, atr: t.atr });
+        }
         stats.opened += 1;
       } else {
         const buyOrders = tOrders.filter((o) => o.side === "buy");

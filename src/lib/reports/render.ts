@@ -29,6 +29,14 @@ export function exitReasonLabel(reason: string | null, breach: boolean): string 
   if (reason === "time") return breach ? "time exit (breach flagged)" : "time exit";
   if (reason === "deadline") return breach ? "deadline exit (breach flagged)" : "deadline exit";
   if (reason === "overdue") return "overdue exit (breach)";
+  const risk: Record<string, string> = {
+    stop: "stop-loss hit",
+    target: "profit target reached",
+    trail: "trailing stop hit",
+    news_reversal: "sold because new bad news broke the thesis",
+    gap: "sold at the open after a gap down",
+  };
+  if (reason in risk) return breach ? `${risk[reason]} (breach flagged)` : risk[reason];
   return breach ? `${reason} (breach flagged)` : reason;
 }
 
