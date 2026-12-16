@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { distPct, type ExitChip, type ExitsTimeline as Timeline } from "@/lib/dash/exits";
 import { shortDate } from "@/lib/dash/fmt";
-import { Empty, Term } from "./ui";
+import { Empty, PctPnl, Pnl, Term } from "./ui";
 
 // Upcoming exits (12.6): next three sessions as columns, overdue chips first and in red. Compact mode drops the
 // stop and target distances for the Owner view.
@@ -20,6 +20,9 @@ function Chip({ c, compact }: { c: ExitChip; compact: boolean }) {
         <span className={c.overdue ? "font-semibold" : "text-muted"}>
           {c.overdue ? "Overdue" : `Day ${c.dayK} of ${c.dayN}`}
         </span>
+      </p>
+      <p data-chip-gain className="font-medium">
+        <Pnl v={c.pnl} /> <PctPnl v={c.pnlPct} className="text-[0.95em]" />
       </p>
       <p className={c.overdue ? "" : "text-muted"}>
         Planned {c.plannedExitDate ? shortDate(c.plannedExitDate) : "—"}

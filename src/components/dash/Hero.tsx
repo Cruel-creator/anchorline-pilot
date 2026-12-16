@@ -132,14 +132,14 @@ export function HeroChart({ points, baseline, label, comparison, note }: { point
 
 export function RangeChips({ base, range }: { base: string; range: RangeKey }) {
   return (
-    <nav aria-label="Chart range" data-range-chips className="flex gap-1">
+    <nav aria-label="Chart range" data-range-chips className="flex gap-0.5 sm:gap-1">
       {RANGES.map((r) => (
         <Link
           key={r.key}
           href={r.key === "all" ? base : `${base}?range=${r.key}`}
           scroll={false}
           aria-current={range === r.key ? "true" : undefined}
-          className={`inline-flex min-h-9 min-w-11 items-center justify-center rounded-full px-3.5 text-sm font-semibold ${range === r.key ? "bg-accent-soft text-accent" : "text-muted hover:text-ink"}`}
+          className={`inline-flex min-h-9 min-w-10 items-center justify-center rounded-full px-3 text-sm font-semibold ${range === r.key ? "bg-accent-soft text-accent" : "text-muted hover:text-ink"}`}
         >
           {r.label}
         </Link>

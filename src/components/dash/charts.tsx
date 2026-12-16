@@ -77,12 +77,15 @@ export function BarChart({
   bars,
   label,
   signed = false,
+  highlightLast = false,
   height = 160,
   fmt = (n: number) => `$${n.toFixed(0)}`,
 }: {
   bars: ReadonlyArray<{ label: string; value: number }>;
   label: string;
   signed?: boolean;
+  /** Latest bar in the teal accent, the others muted. Takes precedence over signed colouring. */
+  highlightLast?: boolean;
   height?: number;
   fmt?: (n: number) => string;
 }) {
@@ -111,10 +114,11 @@ export function BarChart({
         const cx = padL + ((i + 0.5) / bars.length) * plotW;
         const top = Math.min(y(b.value), y(0));
         const h = Math.max(1, Math.abs(y(b.value) - y(0)));
-        const fill = signed ? (b.value >= 0 ? "var(--pos)" : "var(--neg)") : "var(--accent)";
+        const latest = i === bars.length - 1;
+        const fill = highlightLast ? (latest ? "var(--accent)" : "var(--faint)") : signed ? (b.value >= 0 ? "var(--pos)" : "var(--neg)") : "var(--accent)";
         return (
           <g key={`${b.label}-${i}`}>
-            <rect x={cx - bw / 2} y={top} width={bw} height={h} fill={fill} rx="1.5">
+            <rect x={cx - bw / 2} y={top} width={bw} height={h} fill={fill} fillOpacity={highlightLast && !latest ? 0.55 : 1} rx="1.5" data-bar={latest ? "latest" : undefined}>
               <title>{`${b.label}: ${fmt(b.value)}`}</title>
             </rect>
             {bars.length <= 14 || i % Math.ceil(bars.length / 10) === 0 ? (

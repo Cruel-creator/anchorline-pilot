@@ -88,6 +88,9 @@ export function PositionsTable({ rows, sortCtx }: { rows: readonly PositionView[
                 <Link href={`/trades/${p.tradeId}`} className="text-accent underline-offset-2 hover:underline">
                   {p.symbol}
                 </Link>
+                <span data-row-gain className="ml-2 text-xs font-medium">
+                  <PctPnl v={p.pnlPct} />
+                </span>
               </td>
               <td className="num">{p.qty ? formatQty(p.qty) : "—"}</td>
               <td className="num">{money(p.entry)}</td>

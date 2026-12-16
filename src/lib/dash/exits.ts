@@ -20,6 +20,9 @@ export interface ExitChip {
   dayK: number;
   dayN: number;
   overdue: boolean;
+  /** Open gain or loss so far: signed dollars and a fraction, null when the last price is unknown. */
+  pnl: string | null;
+  pnlPct: string | null;
 }
 
 export interface ExitColumn {
@@ -51,6 +54,8 @@ function chipOf(p: PositionView): ExitChip {
     dayK: p.dayK,
     dayN: p.dayN,
     overdue: p.overdue,
+    pnl: p.pnl,
+    pnlPct: p.pnlPct,
   };
 }
 

@@ -176,8 +176,8 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
           <LineChart points={core.series} baseline={Number(STARTING_NAV)} label="Portfolio value over time compared with the starting value" />
           <p className="mt-1 text-xs text-faint">No SPY line yet: benchmark prices are not stored.</p>
         </Card>
-        <Card title="Daily P&L" tip="Profit or loss per day. Green is a gain, red a loss.">
-          <BarChart bars={dailyPnlBars(core.trades, core.daily)} label="Daily profit and loss in dollars" signed />
+        <Card title="Daily P&L" tip="Profit or loss per day. Bars above the line are gains, below are losses. The latest day is highlighted in teal.">
+          <BarChart bars={dailyPnlBars(core.trades, core.daily)} label="Daily profit and loss in dollars. The latest day is highlighted." signed highlightLast />
         </Card>
         <Card title="Win rate by catalyst" tip="Share of closed trades that made money, grouped by the type of news that triggered them.">
           <HBars label="Win rate by catalyst type" fmt={pct} rows={cat.map((c) => ({ label: c.catalyst, value: c.winRate, note: `n=${c.n}` }))} />

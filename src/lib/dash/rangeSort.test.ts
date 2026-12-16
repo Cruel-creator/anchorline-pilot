@@ -37,3 +37,17 @@ describe("sort", () => {
     expect(sortHref("/karthik", { status: "all", catalyst: null, source: null }, { key: "pnl", dir: "desc" }, "symbol")).toBe("/karthik?sort=symbol&dir=asc");
   });
 });
+
+describe("range ytd and 1y", () => {
+  const s = pts("2025-11-01~start", "2025-12-30", "2026-01-02", "2026-06-01", "2026-12-15");
+  it("parses the new keys", () => {
+    expect(parseRange({ range: "YTD" })).toBe("ytd");
+    expect(parseRange({ range: "1y" })).toBe("1y");
+  });
+  it("ytd starts on 1 January of the current ET year", () => {
+    expect(filterSeries(s, "ytd", "2026-12-16").map((p) => p.date)).toEqual(["2026-01-02", "2026-06-01", "2026-12-15"]);
+  });
+  it("1y keeps the last 365 days", () => {
+    expect(filterSeries(s, "1y", "2026-12-16").map((p) => p.date)).toEqual(["2025-12-30", "2026-01-02", "2026-06-01", "2026-12-15"]);
+  });
+});

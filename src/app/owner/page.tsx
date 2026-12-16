@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getDb } from "@/db/client";
 import { ComplianceScoreboard } from "@/components/dash/ComplianceScoreboard";
 import { DbDown } from "@/components/dash/DbDown";
 import { ExitsTimeline } from "@/components/dash/ExitsTimeline";
 import { HeroChart, HeroFigure, QuietCard, RangeChips } from "@/components/dash/Hero";
-import { Empty, PageShell, Unavailable } from "@/components/dash/ui";
+import { Empty, PageShell, PctPnl, Unavailable } from "@/components/dash/ui";
 import { loadFunnel } from "@/lib/dash/book";
 import { loadCore } from "@/lib/dash/core";
-import { etDayStart, usd0 } from "@/lib/dash/fmt";
+import { etDayStart, shortEt, usd0 } from "@/lib/dash/fmt";
+import { recentActivity } from "@/lib/dash/activity";
 import { botDoingNow, ownerStatusSentence } from "@/lib/dash/owner";
 import { filterSeries, parseRange } from "@/lib/dash/range";
 import { COMPLETED_TARGET, type ScoreStatus } from "@/lib/public/scoreboard";
@@ -41,6 +43,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
   const sentence = ownerStatusSentence({ weekPnl: core.weekPnl, navNow: returns.nav, openCount: core.open.length, scoreboard: board, accountOk: core.account !== null });
   const doing = botDoingNow({ articlesToday, now: core.now, marketOpen: null });
   const series = filterSeries(core.series, range, core.todayEt);
+  const activity = recentActivity(core.trades, 5);
 
   return (
     <PageShell dataView="owner" title="Owner view" lede="Where the pilot stands, in plain words." asOf={core.asOf} now={core.now} width="hero">
@@ -61,7 +64,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
       ) : null}
 
       <div className="mt-8">
-        <div className="mb-1 flex items-center justify-between gap-3">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h2 className="text-sm font-semibold text-ink">Portfolio value vs the $100,000 start</h2>
           <RangeChips base="/owner" range={range} />
         </div>
@@ -96,6 +99,31 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
         <p data-doing-now className="text-sm">
           {doing}
         </p>
+      </QuietCard>
+
+      <QuietCard className="mt-4" title="Recent activity" aside="last 5 events">
+        {activity.length === 0 ? (
+          <p data-activity-empty className="text-sm text-muted">
+            Nothing yet. Each time the bot buys or sells, it shows up here in one line.
+          </p>
+        ) : (
+          <ul role="list" data-activity className="divide-y divide-line">
+            {activity.map((e) => (
+              <li key={`${e.tradeId}-${e.kind}`} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                <span>
+                  <span aria-hidden className={`mr-2 inline-block size-2 rounded-full ${e.kind === "bought" ? "bg-accent" : "bg-accent-2"}`} />
+                  <Link href={`/trades/${e.tradeId}`} className="font-medium text-ink underline-offset-2 hover:underline">
+                    {e.kind === "bought" ? "Bought" : "Sold"} {e.symbol}
+                  </Link>
+                  {e.pnlPct ? <PctPnl v={e.pnlPct} className="ml-1.5 font-medium" /> : null}
+                </span>
+                <time dateTime={e.at.toISOString()} className="shrink-0 text-xs text-faint">
+                  {shortEt(e.at)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        )}
       </QuietCard>
 
       <QuietCard className="mt-4" title="Upcoming exits" tip="Every position is sold within three trading days. These are the next sessions.">
