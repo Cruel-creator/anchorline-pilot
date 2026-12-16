@@ -68,6 +68,8 @@ const sections = {
     PILOT_SENDER_EMAIL: email,
   }),
   public: z.object({ PUBLIC_BASE_URL: publicUrl }),
+  // Optional: SEC EDGAR needs a contact address in the User-Agent. Without it SEC data is marked unavailable.
+  sec: z.object({ SEC_CONTACT_EMAIL: email.optional() }),
 } as const;
 
 export type SectionName = keyof typeof sections;
@@ -78,6 +80,7 @@ export type GeminiEnv = z.infer<typeof sections.gemini>;
 export type GmailEnv = z.infer<typeof sections.gmail>;
 export type MailEnv = z.infer<typeof sections.mail>;
 export type PublicEnv = z.infer<typeof sections.public>;
+export type SecEnv = z.infer<typeof sections.sec>;
 
 function parseSection<S extends SectionName>(name: S, source: EnvSource): z.infer<(typeof sections)[S]> {
   const schema = sections[name];
@@ -105,6 +108,7 @@ export const getAlpacaEnv = (source: EnvSource = process.env): AlpacaEnv => pars
 export const getGeminiEnv = (source: EnvSource = process.env): GeminiEnv => parseSection("gemini", source);
 export const getGmailEnv = (source: EnvSource = process.env): GmailEnv => parseSection("gmail", source);
 export const getMailEnv = (source: EnvSource = process.env): MailEnv => parseSection("mail", source);
+export const getSecEnv = (source: EnvSource = process.env): SecEnv => parseSection("sec", source);
 export const getPublicEnv = (source: EnvSource = process.env): PublicEnv => parseSection("public", source);
 
 export type VarState = "present" | "missing" | "invalid";
@@ -115,7 +119,7 @@ export interface VarReport {
 
 const ALIASES: Record<string, SectionName[]> = {
   core: ["db", "cron", "alpaca", "gemini", "mail", "public"],
-  all: ["db", "cron", "alpaca", "gemini", "mail", "public", "gmail"],
+  all: ["db", "cron", "alpaca", "gemini", "mail", "public", "gmail", "sec"],
 };
 
 export const SECTION_NAMES: string[] = [...Object.keys(sections), ...Object.keys(ALIASES)];

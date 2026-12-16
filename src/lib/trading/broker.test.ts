@@ -172,7 +172,7 @@ describe("market data reads for stops and the company profile (stub SDK)", () =>
     expect(await b.getPrice("AAPL")).toEqual({ price: "51.25", dayOpen: "50", dayDate: "2026-12-16", prevClose: "49.5" });
     expect(stockSnapshotSingle).toHaveBeenCalledWith({ symbol: "AAPL", feed: "iex" });
     expect(await b.getDailyBars("AAPL", 400)).toEqual([{ date: "2026-12-15", open: 1, high: 2, low: 0.5, close: 1.5, volume: 1000 }]);
-    expect(stockBars.mock.calls[0][0]).toMatchObject({ symbols: "AAPL", timeframe: "1Day", feed: "iex" });
+    expect((stockBars.mock.calls as unknown as unknown[][])[0][0]).toMatchObject({ symbols: "AAPL", timeframe: "1Day", feed: "iex" });
   });
   it("returns null without a usable trade price", async () => {
     const alpaca = { marketData: { stocks: { stockSnapshotSingle: vi.fn(async () => ({})) } } } as unknown as AlpacaClient;
