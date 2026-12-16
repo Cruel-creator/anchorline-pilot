@@ -39,7 +39,9 @@ export interface GeminiDeps {
 
 export function createGeminiDeps(): GeminiDeps {
   const env = getGeminiEnv();
-  const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }) as unknown as GeminiAi;
+  // Pasted keys often carry whitespace, a line break or wrapping quotes; none is valid in a header.
+  const apiKey = env.GEMINI_API_KEY.trim().replace(/^["']+|["']+$/g, "").trim();
+  const ai = new GoogleGenAI({ apiKey }) as unknown as GeminiAi;
   return { ai, db: getDb(), clock: systemClock };
 }
 
