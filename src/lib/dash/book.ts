@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, gte, sql } from "drizzle-orm";
 import type { getDb } from "@/db/client";
-import { dailySnapshots, equitySnapshots, judgements, llmUsage, newsItems, ruleVersions, signals, sourceTrust, trades } from "@/db/tables";
+import { dailySnapshots, equitySnapshots, families, judgements, llmUsage, newsItems, ruleVersions, signals, sourceTrust, trades } from "@/db/tables";
 import { loadSessions } from "@/lib/calendar/repository";
 import type { Session } from "@/lib/calendar/sessions";
 import { safeHttpUrl } from "@/lib/public/format";
@@ -374,4 +374,19 @@ export async function loadSessionsSafely(db: DashDb, fromDate: string, toDate: s
   } catch {
     return null;
   }
+}
+
+/** The representative family's share (numerator over denominator). No name or id is returned. Defaults to 1/14. */
+export async function loadFamilyShare(db: DashDb): Promise<{ numerator: number; denominator: number; fromDb: boolean }> {
+  try {
+    const rows = await db
+      .select({ n: families.shareNumerator, d: families.shareDenominator })
+      .from(families)
+      .orderBy(desc(families.isRepresentative), asc(families.slug))
+      .limit(1);
+    if (rows[0] && rows[0].n > 0 && rows[0].d > 0) return { numerator: rows[0].n, denominator: rows[0].d, fromDb: true };
+  } catch {
+    // table or rows absent: fall back to the brief's 1/14
+  }
+  return { numerator: 1, denominator: 14, fromDb: false };
 }
