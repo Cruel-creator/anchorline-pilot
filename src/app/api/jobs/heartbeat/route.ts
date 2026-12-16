@@ -4,7 +4,7 @@ import { readSafetyState } from "@/lib/alpaca/account";
 import { getAlpaca } from "@/lib/alpaca/client";
 import { jobOptsFor } from "@/lib/jobs/schedules";
 import { withJob } from "@/lib/jobs/withJob";
-import { getGeminiEnv } from "@/lib/env";
+import { getAgentMailEnv, getGeminiEnv } from "@/lib/env";
 import { createGeminiDeps, probeModel } from "@/lib/llm/client";
 
 /** Token-free Gemini key check (models.get). Records go/no-go for the Access panel; never throws. */
@@ -41,6 +41,36 @@ async function checkGemini(): Promise<string> {
   return reason;
 }
 
+/** Token-free AgentMail check: reads the inbox (no email sent). Records go/no-go under the mail kind. */
+async function checkAgentMail(): Promise<string> {
+  let result: string;
+  let detail = "";
+  try {
+    const env = getAgentMailEnv();
+    if (!env.AGENTMAIL_API_KEY || !env.AGENTMAIL_INBOX) {
+      result = "not-configured";
+    } else {
+      const res = await fetch(`https://api.agentmail.to/v0/inboxes/${encodeURIComponent(env.AGENTMAIL_INBOX.trim())}`, {
+        headers: { Authorization: `Bearer ${env.AGENTMAIL_API_KEY.trim()}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      result = res.ok ? "ok" : res.status === 401 || res.status === 403 ? "auth" : res.status === 404 ? "inbox-not-found" : "error";
+      if (!res.ok) detail = `HTTP ${res.status}`;
+    }
+  } catch (err) {
+    result = "error";
+    detail = err instanceof Error ? err.message.slice(0, 200) : "";
+  }
+  if (result !== "not-configured") {
+    try {
+      await recordAccessCheck(getDb(), { kind: "gmail", verdict: result === "ok" ? "go" : "no-go", details: { source: "heartbeat", provider: "agentmail", result, detail } });
+    } catch {
+      // best effort
+    }
+  }
+  return result;
+}
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
@@ -50,7 +80,7 @@ export const maxDuration = 300;
 export const GET = withJob(
   "heartbeat",
   async () => {
-    const [s, gemini] = await Promise.all([readSafetyState(getAlpaca()), checkGemini()]);
+    const [s, gemini, mail] = await Promise.all([readSafetyState(getAlpaca()), checkGemini(), checkAgentMail()]);
     return {
       multiplier: s.multiplier,
       maxMarginMultiplier: s.maxMarginMultiplier,
@@ -60,6 +90,7 @@ export const GET = withJob(
       status: s.status,
       tradingBlocked: s.tradingBlocked,
       gemini,
+      mail,
     };
   },
   jobOptsFor("heartbeat"),
