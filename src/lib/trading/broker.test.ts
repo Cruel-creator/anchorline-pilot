@@ -155,3 +155,27 @@ describe("createAlpacaBroker on the real SDK with a stub fetch", () => {
     expect(fetchApi).not.toHaveBeenCalled();
   });
 });
+
+describe("market data reads for stops and the company profile (stub SDK)", () => {
+  it("maps the snapshot to price, day open and previous close and bars to ET-dated rows", async () => {
+    const stockSnapshotSingle = vi.fn(async () => ({
+      latestTrade: { p: 51.25 },
+      dailyBar: { o: 50, c: 51, t: new Date("2026-12-16T05:00:00Z") },
+      prevDailyBar: { c: 49.5 },
+    }));
+    const stockBars = vi.fn(async () => ({
+      bars: { AAPL: [{ o: 1, h: 2, l: 0.5, c: 1.5, v: 1000, t: new Date("2026-12-15T05:00:00Z") }] },
+      nextPageToken: null,
+    }));
+    const alpaca = { marketData: { stocks: { stockSnapshotSingle, stockBars } } } as unknown as AlpacaClient;
+    const b = createAlpacaBroker({ writesAllowed: false, alpaca });
+    expect(await b.getPrice("AAPL")).toEqual({ price: "51.25", dayOpen: "50", dayDate: "2026-12-16", prevClose: "49.5" });
+    expect(stockSnapshotSingle).toHaveBeenCalledWith({ symbol: "AAPL", feed: "iex" });
+    expect(await b.getDailyBars("AAPL", 400)).toEqual([{ date: "2026-12-15", open: 1, high: 2, low: 0.5, close: 1.5, volume: 1000 }]);
+    expect(stockBars.mock.calls[0][0]).toMatchObject({ symbols: "AAPL", timeframe: "1Day", feed: "iex" });
+  });
+  it("returns null without a usable trade price", async () => {
+    const alpaca = { marketData: { stocks: { stockSnapshotSingle: vi.fn(async () => ({})) } } } as unknown as AlpacaClient;
+    expect(await createAlpacaBroker({ writesAllowed: false, alpaca }).getPrice("AAPL")).toBeNull();
+  });
+});

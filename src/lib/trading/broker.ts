@@ -5,6 +5,7 @@ import {
 } from "@/lib/alpaca/account";
 import { OrdersDisabledError, type AlpacaClient } from "@/lib/alpaca/client";
 import { createTradingRuntime } from "@/lib/calendar/runtime";
+import { easternDate } from "./exits";
 
 // Broker port (D-25). Every Alpaca read and write the trading code needs sits behind this interface; this
 // file is the only user of the SDK's trading and market-data surfaces. Money stays a string. Writes go through
@@ -76,6 +77,26 @@ export interface BrokerAsset {
   status: string;
 }
 
+/** Latest trade plus the day's open and the previous close (read-only market data). */
+export interface BrokerPrice {
+  price: string;
+  /** Today's session open, when the daily bar exists. */
+  dayOpen: string | null;
+  /** ET date of that daily bar. */
+  dayDate: string | null;
+  prevClose: string | null;
+}
+
+export interface BrokerBar {
+  /** ET trading date. */
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
 export interface SubmitOrderRequest {
   clientOrderId: string;
   symbol: string;
@@ -100,6 +121,10 @@ export interface BrokerPort {
   getQuote(symbol: string): Promise<BrokerQuote | null>;
   getAsset(symbol: string): Promise<BrokerAsset | null>;
   getFillActivities(afterIso: string): Promise<FillActivity[]>;
+  /** Read-only. Null when the symbol has no trade data. */
+  getPrice(symbol: string): Promise<BrokerPrice | null>;
+  /** Read-only daily bars, oldest first, covering about `calendarDays` days back from now. */
+  getDailyBars(symbol: string, calendarDays: number): Promise<BrokerBar[]>;
   submitOrder(request: SubmitOrderRequest): Promise<BrokerOrder>;
   cancelOrder(alpacaOrderId: string): Promise<void>;
 }
@@ -222,6 +247,46 @@ export function createAlpacaBroker(opts: { writesAllowed: boolean; alpaca?: Alpa
         if (httpStatus(err) === 404) return null;
         throw err;
       }
+    },
+    async getPrice(symbol) {
+      try {
+        const r = await alpaca.marketData.stocks.stockSnapshotSingle({ symbol, feed: "iex" });
+        const p = r.latestTrade?.p ?? r.minuteBar?.c ?? r.dailyBar?.c;
+        if (typeof p !== "number" || !Number.isFinite(p) || p <= 0) return null;
+        return {
+          price: String(p),
+          dayOpen: r.dailyBar ? String(r.dailyBar.o) : null,
+          dayDate: r.dailyBar ? easternDate(r.dailyBar.t) : null,
+          prevClose: r.prevDailyBar ? String(r.prevDailyBar.c) : null,
+        };
+      } catch (err) {
+        if (httpStatus(err) === 404) return null;
+        throw err;
+      }
+    },
+    async getDailyBars(symbol, calendarDays) {
+      const end = new Date();
+      const start = new Date(end.getTime() - calendarDays * 86_400_000);
+      const out: BrokerBar[] = [];
+      let pageToken: string | undefined;
+      for (let page = 0; page < 5; page += 1) {
+        const r = await alpaca.marketData.stocks.stockBars({
+          symbols: symbol,
+          timeframe: "1Day",
+          start,
+          limit: 1000,
+          adjustment: ["split"],
+          feed: "iex",
+          sort: "asc",
+          ...(pageToken ? { pageToken } : {}),
+        });
+        for (const b of r.bars?.[symbol] ?? []) {
+          out.push({ date: easternDate(b.t), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
+        }
+        pageToken = (r as { nextPageToken?: string | null }).nextPageToken ?? undefined;
+        if (!pageToken) break;
+      }
+      return out;
     },
     async getFillActivities(afterIso) {
       const out: FillActivity[] = [];

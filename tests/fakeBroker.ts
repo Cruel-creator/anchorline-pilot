@@ -5,8 +5,10 @@ import {
   type BrokerAccount,
   type BrokerAsset,
   type BrokerClock,
+  type BrokerBar,
   type BrokerOrder,
   type BrokerPort,
+  type BrokerPrice,
   type BrokerPosition,
   type BrokerQuote,
   type FillActivity,
@@ -49,6 +51,10 @@ export class FakeBroker implements BrokerPort {
   partialFillQty: number | null = null;
   /** Market-order fill price per symbol (a limit order fills at its limit). */
   fillPrices = new Map<string, string>();
+  /** Latest trade price per symbol (market data). A symbol with none returns null. */
+  prices = new Map<string, BrokerPrice | null>();
+  /** Daily bars per symbol, oldest first. */
+  bars = new Map<string, BrokerBar[]>();
   /** A cancel stays pending_cancel for this many getOrder calls before the order becomes canceled. */
   cancelPendingPolls = 0;
   /** Reject (403) a sell while a buy is working on the symbol, like Alpaca's wash-trade protection. */
@@ -100,6 +106,19 @@ export class FakeBroker implements BrokerPort {
 
   setAsset(symbol: string, tradable = true, status = "active") {
     this.assets.set(symbol, { symbol, tradable, status });
+  }
+
+  setPrice(symbol: string, price: string, extra: Partial<BrokerPrice> = {}) {
+    this.prices.set(symbol, { price, dayOpen: null, dayDate: null, prevClose: null, ...extra });
+  }
+
+  async getPrice(symbol: string) {
+    this.rec("getPrice", symbol);
+    return this.prices.get(symbol) ?? null;
+  }
+  async getDailyBars(symbol: string, calendarDays: number) {
+    this.rec("getDailyBars", symbol, calendarDays);
+    return this.bars.get(symbol) ?? [];
   }
 
   setPosition(symbol: string, qty: string, marketValue: string) {

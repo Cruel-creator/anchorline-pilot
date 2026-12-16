@@ -47,6 +47,9 @@ export const SCHEMA_TABLES: string[] = [
   "equity_snapshots",
   "daily_snapshots",
   "families",
+  "stop_history",
+  "news_assessments",
+  "sec_cache",
 ];
 
 interface Probe {
