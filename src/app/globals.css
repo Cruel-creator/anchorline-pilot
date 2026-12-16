@@ -176,8 +176,8 @@ details > summary::-webkit-details-marker {
 .dtable tbody td {
   transition: background-color 0.15s ease;
 }
-.dtable tbody tr:hover td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
+.dtable tbody tr:hover td {
+  background-color: var(--tint-teal);
 }
 [data-trade-row] {
   transition: background-color 0.15s ease;
