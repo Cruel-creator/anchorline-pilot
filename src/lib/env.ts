@@ -67,6 +67,8 @@ const sections = {
     OWNER_CC_EMAIL: email,
     PILOT_SENDER_EMAIL: email,
   }),
+  // Optional: when both are set, report mail goes through AgentMail instead of Gmail.
+  agentmail: z.object({ AGENTMAIL_API_KEY: nonEmpty.optional(), AGENTMAIL_INBOX: nonEmpty.optional() }),
   public: z.object({ PUBLIC_BASE_URL: publicUrl }),
   // Optional: SEC EDGAR needs a contact address in the User-Agent. Without it SEC data is marked unavailable.
   sec: z.object({ SEC_CONTACT_EMAIL: email.optional() }),
@@ -79,6 +81,7 @@ export type AlpacaEnv = z.infer<typeof sections.alpaca>;
 export type GeminiEnv = z.infer<typeof sections.gemini>;
 export type GmailEnv = z.infer<typeof sections.gmail>;
 export type MailEnv = z.infer<typeof sections.mail>;
+export type AgentMailEnv = z.infer<typeof sections.agentmail>;
 export type PublicEnv = z.infer<typeof sections.public>;
 export type SecEnv = z.infer<typeof sections.sec>;
 
@@ -108,6 +111,7 @@ export const getAlpacaEnv = (source: EnvSource = process.env): AlpacaEnv => pars
 export const getGeminiEnv = (source: EnvSource = process.env): GeminiEnv => parseSection("gemini", source);
 export const getGmailEnv = (source: EnvSource = process.env): GmailEnv => parseSection("gmail", source);
 export const getMailEnv = (source: EnvSource = process.env): MailEnv => parseSection("mail", source);
+export const getAgentMailEnv = (source: EnvSource = process.env): AgentMailEnv => parseSection("agentmail", source);
 export const getSecEnv = (source: EnvSource = process.env): SecEnv => parseSection("sec", source);
 export const getPublicEnv = (source: EnvSource = process.env): PublicEnv => parseSection("public", source);
 

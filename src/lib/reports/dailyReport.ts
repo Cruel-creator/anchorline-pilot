@@ -2,7 +2,8 @@ import { getDb } from "@/db/client";
 import { getAlpaca } from "@/lib/alpaca/client";
 import { ensureCalendarYears, loadSessions } from "@/lib/calendar/repository";
 import type { Session } from "@/lib/calendar/sessions";
-import { createGmailReportMailer, type ReportMailer } from "@/lib/mail/mailer";
+import type { ReportMailer } from "@/lib/mail/mailer";
+import { createReportMailer } from "@/lib/mail/select";
 import { createBrokerAccountReader, type AccountReader } from "@/lib/public/account";
 import { etDateOf } from "@/lib/public/format";
 import { publicUrl } from "@/lib/publicUrl";
@@ -77,7 +78,7 @@ export async function runDailyReport(ctx: DailyReportCtx, overrides: DailyReport
   const facts = (row.factPack ?? null) as { degraded?: string[]; bought?: unknown[]; sold?: unknown[]; open?: unknown[] } | null;
 
   const session = sessions.find((x) => x.date === sessionDate);
-  const mailer = overrides.mailer ?? createGmailReportMailer();
+  const mailer = overrides.mailer ?? createReportMailer();
   const delivered = await deliverReport(
     {
       store: overrides.store ?? createPgDeliveryStore(db),

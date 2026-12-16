@@ -1,5 +1,6 @@
 import { getDb } from "@/db/client";
-import { createGmailReportMailer, type ReportMailer } from "@/lib/mail/mailer";
+import type { ReportMailer } from "@/lib/mail/mailer";
+import { createReportMailer } from "@/lib/mail/select";
 import type { AccountReader } from "@/lib/public/account";
 import { etDateOf } from "@/lib/public/format";
 import { publicUrl } from "@/lib/publicUrl";
@@ -54,7 +55,7 @@ export async function runWeeklySummary(ctx: { now: Date }, o: WeeklyOverrides = 
     return { factPack: facts, text: e.text, html: e.html };
   });
 
-  const mailer = o.mailer ?? createGmailReportMailer();
+  const mailer = o.mailer ?? createReportMailer();
   const delivered = await deliverReport(
     { store: o.store ?? createPgDeliveryStore(db), mailer, now: ctx.now, compose: createWeeklyCompose(baseUrl) },
     { reportDate: weeklyRowDate(end.date), kind: WEEKLY_ROW_KIND, openUtc: null, retryAmbiguous: o.retryAmbiguous },
