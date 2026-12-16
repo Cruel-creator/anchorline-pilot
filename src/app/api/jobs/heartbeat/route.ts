@@ -11,18 +11,29 @@ import { createGeminiDeps, probeModel } from "@/lib/llm/client";
 async function checkGemini(): Promise<string> {
   let model = "unknown";
   let reason: string;
+  let detail = "";
   try {
     model = getGeminiEnv().CLASSIFIER_MODEL;
-    const probe = await probeModel(model, createGeminiDeps());
+    const deps = createGeminiDeps();
+    const probe = await probeModel(model, deps);
     reason = probe.available ? "ok" : probe.reason;
-  } catch {
+    if (!probe.available) {
+      try {
+        await deps.ai.models.get({ model });
+      } catch (err) {
+        const e = err as { status?: unknown; message?: unknown };
+        detail = `${String(e.status ?? "")} ${String(e.message ?? "")}`.replace(/AIza[\w-]+/g, "[key]").slice(0, 280);
+      }
+    }
+  } catch (err) {
     reason = "not-configured";
+    detail = err instanceof Error ? err.message.slice(0, 200) : "";
   }
   try {
     await recordAccessCheck(getDb(), {
       kind: "gemini",
       verdict: reason === "ok" ? "go" : "no-go",
-      details: { source: "heartbeat", model, result: reason },
+      details: { source: "heartbeat", model, result: reason, detail },
     });
   } catch {
     // Evidence row is best effort; the heartbeat result still carries the outcome.
