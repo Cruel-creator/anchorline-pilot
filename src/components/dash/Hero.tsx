@@ -68,9 +68,12 @@ function ChartSvg({
   const vals = points.map((p) => p.value).concat([baseline], (comparison ?? []).map((p) => p.value));
   let lo = Math.min(...vals);
   let hi = Math.max(...vals);
-  if (lo === hi) {
-    lo -= 1;
-    hi += 1;
+  // A flat or near-flat series must not be stretched into a cliff: keep at least a 1% span around the middle.
+  const minSpan = Math.max(Math.abs(baseline) * 0.01, 1);
+  if (hi - lo < minSpan) {
+    const mid = (hi + lo) / 2;
+    lo = mid - minSpan / 2;
+    hi = mid + minSpan / 2;
   }
   const pad = (hi - lo) * 0.18;
   lo -= pad;
