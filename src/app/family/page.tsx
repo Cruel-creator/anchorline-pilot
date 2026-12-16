@@ -3,58 +3,68 @@ import Link from "next/link";
 import { getDb } from "@/db/client";
 import { ComplianceScoreboard } from "@/components/dash/ComplianceScoreboard";
 import { DbDown } from "@/components/dash/DbDown";
-import { Card, Empty, PageShell, Pnl, Unavailable } from "@/components/dash/ui";
+import { HeroChart, HeroFigure, QuietCard, RangeChips } from "@/components/dash/Hero";
+import { Empty, PageShell, Pnl, Unavailable } from "@/components/dash/ui";
 import { loadFamilyShare } from "@/lib/dash/book";
 import { loadCore } from "@/lib/dash/core";
 import { familyShare, familyTradeLines } from "@/lib/dash/family";
 import { usd0 } from "@/lib/dash/fmt";
 import { dec } from "@/lib/dash/num";
-import { formatPct, formatSignedUsd, formatUsd } from "@/lib/public/format";
+import { filterSeries, parseRange } from "@/lib/dash/range";
+import { formatSignedUsd, formatUsd } from "@/lib/public/format";
 
 // Family view: one representative family's share of the pilot, in everyday words. Mobile first, no jargon.
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your family's share - Anchorline Pilot", robots: { index: false } };
 
-export default async function FamilyPage() {
+export default async function FamilyPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const range = parseRange(await searchParams);
   const core = await loadCore();
   if (!core) return <DbDown title="Your family's share" />;
   const fam = await loadFamilyShare(getDb());
   const s = familyShare(core.account?.equity, fam.numerator, fam.denominator);
   const lines = familyTradeLines(core.trades, s.numerator, s.denominator);
   const up = s.pnlShare ? dec(s.pnlShare)! : null;
+  const frac = s.numerator / s.denominator;
+  const series = filterSeries(core.series, range, core.todayEt).map((p) => ({ date: p.date, value: p.value * frac }));
   const word = !up ? null : up.gt(0) ? "up" : up.lt(0) ? "down" : "unchanged";
 
   return (
-    <PageShell dataView="family" title="Your family's share" lede="How your part of the pilot is doing, in plain words." asOf={core.asOf} now={core.now} width="narrow">
-      {s.navShare === null ? (
-        <Unavailable />
-      ) : (
-        <section data-family-headline className="rounded-lg border border-line bg-card px-4 py-5">
-          <p className="text-sm text-muted">Your family&apos;s share is worth</p>
-          <p className="mt-1 text-4xl font-semibold leading-none">{usd0(s.navShare)}</p>
-          <p className="mt-2 text-base">
-            {word === "unchanged" ? (
-              "No change since the start."
-            ) : (
-              <>
-                {word === "up" ? "Up" : "Down"} since the start: <Pnl v={s.pnlShare} className="font-semibold" />
-                {s.returnFraction ? ` (${formatPct(s.returnFraction)})` : ""}
-              </>
-            )}
-          </p>
-          <p className="mt-2 text-xs text-faint">
-            Started at {formatUsd(s.startShare)}. This is a paper account: no real money moves.
-          </p>
-        </section>
+    <PageShell dataView="family" title="Your family's share" lede="How your part of the pilot is doing, in plain words." asOf={core.asOf} now={core.now} width="hero">
+      <div className="mt-6">
+        {s.navShare === null ? (
+          <Unavailable />
+        ) : (
+          <div data-family-headline>
+            <HeroFigure
+              label="Your family's share is worth"
+              value={usd0(s.navShare)}
+              pnl={word === "unchanged" ? null : s.pnlShare}
+              pct={s.returnFraction}
+              foot={`Started at ${formatUsd(s.startShare)}. This is a paper account: no real money moves.`}
+            />
+            {word === "unchanged" ? <p className="mt-1 text-base">No change since the start.</p> : null}
+          </div>
+        )}
+      </div>
+
+      {s.navShare === null ? null : (
+        <div className="mt-8">
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-ink">Your share over time</h2>
+            <RangeChips base="/family" range={range} />
+          </div>
+          <HeroChart points={series} baseline={Number(s.startShare)} label="Your family's share of the portfolio over time compared with its starting value" note={`Dashed line: your starting share. Your family holds ${s.numerator} of ${s.denominator} equal parts of the pool. A market benchmark (SPY) line is not shown: no benchmark prices are stored yet.`} />
+        </div>
       )}
 
-      <Card className="mt-4" title="How your share works">
+      <QuietCard className="mt-6" title="How your share works">
         <p className="text-sm leading-relaxed text-muted">
           The pilot trades one pool of $100,000, split into {s.denominator} equal parts. Your family holds {s.numerator} of them, so every gain or loss on the pool is shared in the same proportion. The bot buys a stock only when a specific news story justifies it, and sells every position within three trading days.
         </p>
-      </Card>
+      </QuietCard>
 
-      <Card className="mt-4" title="What the bot has done" aside={`${lines.length} most recent`}>
+      <QuietCard className="mt-6" title="What the bot has done" aside={`${lines.length} most recent`}>
         {lines.length === 0 ? (
           <Empty>No trades yet. The bot trades only when a specific news event clears the bar.</Empty>
         ) : (
@@ -84,9 +94,9 @@ export default async function FamilyPage() {
             ))}
           </ul>
         )}
-      </Card>
+      </QuietCard>
 
-      <Card className="mt-4" title="Does it add up?" tip="The share shown to each family, times the number of families, should equal the pilot's total value.">
+      <QuietCard className="mt-6" title="Does it add up?" tip="The share shown to each family, times the number of families, should equal the pilot's total value.">
         {s.sumOfShares && s.totalNav ? (
           <p data-reconciliation className="text-sm leading-relaxed">
             {s.denominator} × {formatUsd(s.navShare!)} = {formatUsd(s.sumOfShares)}. The pilot&apos;s total is {formatUsd(s.totalNav)}.{" "}
@@ -95,7 +105,7 @@ export default async function FamilyPage() {
         ) : (
           <p className="text-sm text-muted">The check will appear when account data is available.</p>
         )}
-      </Card>
+      </QuietCard>
 
       <div className="mt-4">
         <ComplianceScoreboard board={core.board} compact />

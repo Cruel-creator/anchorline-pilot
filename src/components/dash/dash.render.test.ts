@@ -77,3 +77,18 @@ describe("shared components", () => {
     for (const re of LEAK) expect(textOnly(html)).not.toMatch(re);
   });
 });
+
+describe("hero chart and range chips", () => {
+  const pts = [{ date: "2026-12-10~start", value: 100000 }, { date: "2026-12-11", value: 100400 }, { date: "2026-12-15", value: 99800 }];
+  it("draws an end-point label, a dashed baseline and a no-SPY note, with no form or button", async () => {
+    const { HeroChart, RangeChips } = await import("./Hero");
+    const html = renderToStaticMarkup(createElement("div", null, createElement(HeroChart, { points: pts, baseline: 100000, label: "Equity" }), createElement(RangeChips, { base: "/owner", range: "1m" })));
+    expect(html).toContain("data-hero-chart");
+    expect(html).toContain("$99,800");
+    expect(html).toContain("stroke-dasharray");
+    expect(html).toContain('href="/owner?range=1w"');
+    expect(html).toContain('aria-current="true"');
+    expect(html).not.toMatch(/<form|<button|<input/);
+    expect(renderToStaticMarkup(createElement(HeroChart, { points: [], baseline: 1, label: "x" }))).toContain("Not enough history");
+  });
+});

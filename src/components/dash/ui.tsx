@@ -32,13 +32,13 @@ export function PageShell({
   lede?: string;
   asOf: Date;
   now?: Date;
-  width?: "narrow" | "wide";
+  width?: "narrow" | "wide" | "hero";
   children?: ReactNode;
   dataView?: string;
 }) {
   const stamp = formatEtIst(asOf);
   return (
-    <main data-view={dataView} className={`mx-auto w-full flex-1 px-4 py-5 sm:px-6 ${width === "wide" ? "max-w-7xl" : "max-w-3xl"}`}>
+    <main data-view={dataView} className={`mx-auto w-full flex-1 px-4 py-5 sm:px-6 ${width === "wide" ? "max-w-7xl" : width === "hero" ? "max-w-4xl" : "max-w-3xl"}`}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
         <div>
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{title}</h1>
@@ -93,7 +93,7 @@ export function Kpi({ label, tip, value, sub, big = false }: { label: string; ti
   return (
     <div className="min-w-0 rounded-lg border border-line bg-card px-3.5 py-3">
       <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">{tip ? <Term tip={tip}>{label}</Term> : label}</p>
-      <p className={`mt-1 font-semibold leading-tight text-ink ${big ? "text-3xl sm:text-4xl" : "text-xl"}`}>{value}</p>
+      <p data-kpi-value className={`mt-1 font-semibold leading-tight text-ink ${big ? "text-3xl sm:text-4xl" : "text-xl"}`}>{value}</p>
       {sub ? <p className="mt-0.5 text-xs text-muted">{sub}</p> : null}
     </div>
   );
