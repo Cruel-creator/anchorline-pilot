@@ -27,6 +27,7 @@ const NAMES = [
   "post-close-wrap",
   "daily-report",
   "daily-report-catchup",
+  "weekly-summary",
 ];
 
 const entry = (cron: string): JobSchedule => ({
@@ -40,7 +41,7 @@ const entry = (cron: string): JobSchedule => ({
 });
 
 describe("schedules and vercel.json parity", () => {
-  it("defines exactly the seven permanent schedule names in display order", () => {
+  it("defines exactly the eight permanent schedule names in display order", () => {
     expect(JOB_SCHEDULES.map((s) => s.name)).toEqual(NAMES);
     expect(Object.keys(vercel.schedules)).toEqual(NAMES);
   });
@@ -75,6 +76,7 @@ describe("schedules and vercel.json parity", () => {
       expect(jobOptsFor(job).guard, job).toBe("session-day");
     }
     expect(jobOptsFor("heartbeat").guard).toBe("none");
+    expect(jobOptsFor("weekly-summary").guard).toBe("none");
   });
 
   it("shares the trading lock across trade-tick, reconcile-close and post-close-wrap and the report lock across both report schedules", () => {
@@ -84,12 +86,13 @@ describe("schedules and vercel.json parity", () => {
     expect(lock("post-close-wrap")).toBe("lock:trading");
     expect(lock("daily-report")).toBe("lock:report");
     expect(lock("daily-report-catchup")).toBe("lock:report");
+    expect(lock("weekly-summary")).toBe("lock:report");
     expect(JOB_SCHEDULES.find((s) => s.name === "daily-report-catchup")?.job).toBe("daily-report");
   });
 
-  it("uses a 90 minute stale limit for the report jobs and 30 minutes for the rest", () => {
+  it("uses a 90 minute stale limit for the report jobs (daily and weekly) and 30 minutes for the rest", () => {
     for (const s of JOB_SCHEDULES) {
-      expect(s.maxStaleMs, s.name).toBe(s.job === "daily-report" ? 90 * 60_000 : 30 * 60_000);
+      expect(s.maxStaleMs, s.name).toBe(s.job === "daily-report" || s.job === "weekly-summary" ? 90 * 60_000 : 30 * 60_000);
     }
   });
 
@@ -100,9 +103,9 @@ describe("schedules and vercel.json parity", () => {
 });
 
 describe("worstCaseMonthlyRuns", () => {
-  it("equals 2952 for the seven schedules in a 31-day month with 23 weekdays, under both limits", () => {
+  it("equals 2957 for the eight schedules in a 31-day month with 23 weekdays, under both limits", () => {
     const total = worstCaseMonthlyRuns(JOB_SCHEDULES, { days: 31, weekdays: 23 });
-    expect(total).toBe(2952);
+    expect(total).toBe(2957);
     expect(Number.isInteger(total)).toBe(true);
     expect(total).toBeLessThan(RUN_BUDGET_LIMIT);
     expect(RUN_BUDGET_LIMIT).toBe(3750);

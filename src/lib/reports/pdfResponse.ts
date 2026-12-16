@@ -5,18 +5,18 @@ import { createHash } from "node:crypto";
 
 export const PDF_CACHE_CONTROL = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
 
-export function pdfFilename(date: string): string {
-  return `anchorline-report-${date}.pdf`;
+export function pdfFilename(date: string, prefix = "anchorline-report"): string {
+  return `${prefix}-${date}.pdf`;
 }
 
 export function pdfEtag(kind: string, date: string, version: string): string {
   return `"${createHash("sha256").update(`${kind}|${date}|${version}`).digest("hex").slice(0, 32)}"`;
 }
 
-export function pdfResponse(args: { bytes: Uint8Array; date: string; etag: string; request: Request }): Response {
+export function pdfResponse(args: { bytes: Uint8Array; date: string; etag: string; request: Request; filenamePrefix?: string }): Response {
   const headers: Record<string, string> = {
     "content-type": "application/pdf",
-    "content-disposition": `attachment; filename="${pdfFilename(args.date)}"`,
+    "content-disposition": `attachment; filename="${pdfFilename(args.date, args.filenamePrefix)}"`,
     "cache-control": PDF_CACHE_CONTROL,
     etag: args.etag,
     "x-content-type-options": "nosniff",

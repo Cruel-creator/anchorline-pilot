@@ -42,6 +42,12 @@
       "timezone": "America/New_York",
       "path": "/api/jobs/daily-report",
       "requestMethod": "GET"
+    },
+    "weekly-summary": {
+      "schedule": "45 16 * * 5",
+      "timezone": "America/New_York",
+      "path": "/api/jobs/weekly-summary",
+      "requestMethod": "GET"
     }
   }
 }
