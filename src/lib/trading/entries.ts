@@ -82,6 +82,8 @@ export interface RiskDeps {
 export interface DrainDeps {
   db: Db;
   risk?: RiskDeps | null;
+  /** Tests only: fixed history and regime instead of the shared database and live prices (keeps tests deterministic). */
+  guardInputs?: { history?: Awaited<ReturnType<typeof loadGuardHistory>>; regime?: Awaited<ReturnType<typeof loadRegime>> };
   broker: BrokerPort;
   clock: Clock;
   sessions: readonly Session[];
@@ -166,8 +168,8 @@ export async function drainSignals(deps: DrainDeps, opts: DrainOpts = {}): Promi
   if (candidates.length === 0) return stats;
 
   let snap: Snapshot;
-  let guardHistory: Awaited<ReturnType<typeof loadGuardHistory>> | null = null;
-  let regime: Awaited<ReturnType<typeof loadRegime>> | null = null;
+  let guardHistory: Awaited<ReturnType<typeof loadGuardHistory>> | null = deps.guardInputs?.history ?? null;
+  let regime: Awaited<ReturnType<typeof loadRegime>> | null = deps.guardInputs?.regime ?? null;
   try {
     snap = await buildSnapshot({ db, broker, now, sessions });
   } catch (err) {
