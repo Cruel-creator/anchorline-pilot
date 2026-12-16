@@ -2,6 +2,8 @@ import type { getDb } from "@/db/client";
 import type { Clock } from "@/lib/clock";
 import { getSecEnv } from "@/lib/env";
 import { defaultAssessPort, type AssessPort } from "@/lib/research/newsAssess";
+import type { EarningsSource } from "@/lib/research/earnings";
+import { createEarningsSource } from "@/lib/research/finnhubEarnings";
 import { buildRiskProfile } from "@/lib/research/profile";
 import { createSecPort, type SecPort } from "@/lib/research/secPort";
 import type { BrokerPort } from "./broker";
@@ -26,13 +28,15 @@ export function createRiskDeps(args: {
   clock: Clock;
   sec?: SecPort;
   assess?: AssessPort | null;
+  earnings?: EarningsSource;
   negativeIds?: boolean;
   fetch?: typeof fetch;
 }): RiskDeps {
   const sec = args.sec ?? createSecPort({ db: args.db, email: defaultSecEmail(), now: () => args.clock.now(), ...(args.fetch ? { fetch: args.fetch } : {}) });
+  const earnings = args.earnings ?? createEarningsSource(args.fetch ? { fetch: args.fetch } : {});
   const assess = args.assess === undefined ? defaultAssessPort() : args.assess;
   return {
     buildProfile: (a) =>
-      buildRiskProfile({ db: args.db, broker: args.broker, sec, assess, now: args.clock.now(), ...(args.negativeIds ? { negativeIds: true } : {}) }, a),
+      buildRiskProfile({ db: args.db, broker: args.broker, sec, assess, earnings, now: args.clock.now(), ...(args.negativeIds ? { negativeIds: true } : {}) }, a),
   };
 }
