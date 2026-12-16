@@ -15,12 +15,12 @@ export function buildAlerts(args: { board: Scoreboard; jobs: readonly JobHealth[
   }
   const failed = (args.jobs ?? []).filter((j) => j.status === "error");
   if (failed.length > 0) {
-    // One line, not one banner per job. A failure older than a day is usually a pre-launch test run:
+    // One line, not one banner per job. Manual runs and failures older than a day are test runs, not outages:
     // still shown, but as a warning, because the next successful run clears it.
-    const recent = failed.filter((j) => j.finishedAt !== null && args.now.getTime() - Date.parse(j.finishedAt) < 26 * 3600_000);
+    const recent = failed.filter((j) => j.source !== "manual" && j.finishedAt !== null && args.now.getTime() - Date.parse(j.finishedAt) < 26 * 3600_000);
     const names = failed.map((j) => j.schedule).join(", ");
     const times = failed.map((j) => j.finishedEt).filter((x): x is string => !!x).sort();
-    const when = times.length ? ` Latest failure ${times[times.length - 1]} ET.` : "";
+    const when = times.length ? ` Latest failure ${times[times.length - 1]}.` : "";
     out.push({
       level: recent.length > 0 ? "bad" : "warn",
       text: `${failed.length === 1 ? "1 job's" : `${failed.length} jobs'`} last run failed: ${names}.${when} Each clears on its next successful run.`,
