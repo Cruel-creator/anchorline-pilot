@@ -119,7 +119,7 @@ body {
   top: calc(100% + 6px);
   z-index: 20;
   width: max-content;
-  max-width: 18rem;
+  max-width: min(18rem, calc(100vw - 2rem));
   padding: 6px 9px;
   border-radius: 6px;
   background: var(--ink);
@@ -131,15 +131,15 @@ body {
   text-transform: none;
   text-align: left;
   white-space: normal;
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity 120ms;
+  display: none;
   pointer-events: none;
 }
 .tip:hover > .tip-body,
 .tip:focus > .tip-body {
-  visibility: visible;
-  opacity: 1;
+  display: block;
+}
+html {
+  overflow-x: clip;
 }
 
 details > summary {

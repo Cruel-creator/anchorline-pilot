@@ -73,6 +73,43 @@ export function DecisionsList({ rows }: { rows: readonly DecisionView[] }) {
   );
 }
 
+const RULE_LABELS: Record<string, string> = {
+  min_score: "Minimum score to buy",
+  min_price_usd: "Minimum share price",
+  cash_buffer_usd: "Cash kept aside",
+  base_position_pct: "Smallest position",
+  target_position_pct: "Largest position",
+  max_position_pct: "Hard cap per stock",
+  entry_delay_minutes: "Wait after the open",
+  hold_sessions: "Planned hold (sessions)",
+  max_spread_bps: "Max bid-ask spread",
+  limit_buffer_bps: "Limit price buffer",
+  max_open_positions: "Max open positions",
+  exit_window_minutes: "Exit window before close",
+  no_entry_last_minutes: "No buys in the last",
+};
+
+function lastKey(key: string): string {
+  const parts = key.split(".");
+  return parts[parts.length - 1] ?? key;
+}
+
+function ruleLabel(key: string): string {
+  const k = lastKey(key);
+  return RULE_LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+}
+
+function ruleValue(key: string, value: string): string {
+  const k = lastKey(key);
+  const n = Number(value);
+  if (value.trim() === "" || !Number.isFinite(n)) return value;
+  if (k.endsWith("_pct")) return `${+(n * 100).toFixed(2)}%`;
+  if (k.endsWith("_usd")) return `$${n.toLocaleString("en-US")}`;
+  if (k.endsWith("_bps")) return `${n} bps`;
+  if (k.endsWith("_minutes")) return `${n} min`;
+  return value;
+}
+
 export function RulesPanel({ rules, cooldowns }: { rules: RulesData | null; cooldowns: readonly CooldownView[] }) {
   if (!rules || !rules.current) return <Empty>No rule version is recorded yet.</Empty>;
   return (
@@ -84,8 +121,8 @@ export function RulesPanel({ rules, cooldowns }: { rules: RulesData | null; cool
         <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs sm:grid-cols-[1fr_auto_1fr_auto]">
           {rules.current.config.slice(0, 16).map((c) => (
             <div key={c.key} className="contents">
-              <dt className="text-muted">{c.key.replace(/_/g, " ")}</dt>
-              <dd className="text-right font-medium">{c.value}</dd>
+              <dt className="text-muted">{ruleLabel(c.key)}</dt>
+              <dd className="text-right font-medium tabular-nums">{ruleValue(c.key, c.value)}</dd>
             </div>
           ))}
         </dl>
