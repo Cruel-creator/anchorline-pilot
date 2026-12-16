@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
 import { AlertsBanner, DecisionsList, FunnelStrip, RulesPanel, TrustTable } from "@/components/dash/Panels";
-import { BlotterFilters, PositionsTable, TradeBlotter } from "@/components/dash/Blotters";
+import { BlotterFilters, PositionsTable, TradeBlotter, type BlotterRow } from "@/components/dash/Blotters";
 import { ComplianceScoreboard } from "@/components/dash/ComplianceScoreboard";
 import { DbDown } from "@/components/dash/DbDown";
 import { ExitsTimeline } from "@/components/dash/ExitsTimeline";
@@ -29,6 +29,7 @@ import { loadCore } from "@/lib/dash/core";
 import { etDayStart, usd0, usd4 } from "@/lib/dash/fmt";
 import { catalystStats, dailyPnlBars, sectorExposure } from "@/lib/dash/metrics";
 import { dec } from "@/lib/dash/num";
+import { parseSort, sortRows, stopDistance, type Sortable } from "@/lib/dash/sort";
 import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
 import { formatPct } from "@/lib/public/format";
 import { COMPLETED_TARGET } from "@/lib/public/scoreboard";
@@ -48,7 +49,9 @@ async function safe<T>(p: Promise<T>, fallback: T): Promise<T> {
 }
 
 export default async function KarthikPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const query = parseBlotterQuery(await searchParams);
+  const sp = await searchParams;
+  const query = parseBlotterQuery(sp);
+  const sort = parseSort(sp);
   const core = await loadCore();
   if (!core) return <DbDown title="Desk view" />;
   const db = getDb();
@@ -73,7 +76,24 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
   const cash = core.account ? dec(core.account.cash) : null;
   const eq = core.account ? dec(core.account.equity) : null;
   const cashPct = cash && eq && eq.gt(0) ? cash.div(eq).toFixed(6) : null;
-  const rows = filterTrades(core.trades, query).slice(0, 60);
+  const sortCtx = { base: "/karthik", q: query, sort };
+  const sortedPositions = sortRows(positions, (p): Sortable => ({ symbol: p.symbol, pnl: p.pnl, pnlPct: p.pnlPct, dayK: p.dayK > 0 ? p.dayK : null, stopDist: stopDistance(p.last, p.stop) }), sort);
+  const live = new Map(positions.map((p) => [p.tradeId, p]));
+  const blotterRows: BlotterRow[] = filterTrades(core.trades, query).map((t) => {
+    const p = live.get(t.id);
+    return { ...t, live: p ? { pnl: p.pnl, pnlPct: p.pnlPct, dayK: p.dayK, dayN: p.dayN, last: p.last } : null };
+  });
+  const rows = sortRows(
+    blotterRows,
+    (t): Sortable => ({
+      symbol: t.symbol,
+      pnl: t.live ? t.live.pnl : t.realizedPnl,
+      pnlPct: t.live ? t.live.pnlPct : t.realizedPnlPct,
+      dayK: t.live && t.live.dayK > 0 ? t.live.dayK : null,
+      stopDist: t.live ? stopDistance(t.live.last, t.stop ?? null) : null,
+    }),
+    sort,
+  ).slice(0, 60);
   const cat = catalystStats(core.trades);
   const sectors = sectorExposure(positions, core.account?.equity);
   const costBars = costs.perDay.slice(-14).map((d) => ({ label: d.key, value: Number(d.total) }));
@@ -82,6 +102,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
 
   return (
     <PageShell dataView="karthik" title="Desk view" lede="Positions, trades, risk and cost for the paper book." asOf={core.asOf} now={core.now}>
+      <div className="desk" data-desk>
       <AlertsBanner alerts={alerts} />
       {core.account === null ? (
         <div className="mt-3">
@@ -130,7 +151,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
 
       <div className="mt-4 grid gap-4 xl:grid-cols-12">
         <Card className="xl:col-span-8" title="Open positions" tip="Every holding with its stop, target and how many of the three allowed days it has used." aside={`${core.open.length} open`}>
-          <PositionsTable rows={positions} />
+          <PositionsTable rows={sortedPositions} sortCtx={sortCtx} />
         </Card>
         <Card className="xl:col-span-4" title="Upcoming exits" tip="Next three sessions. Overdue positions show in red.">
           <ExitsTimeline timeline={core.exits} hasPositions={core.open.length > 0} compact />
@@ -147,7 +168,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
         }
       >
         <BlotterFilters base="/karthik" q={query} rows={core.trades} />
-        <TradeBlotter rows={rows} emptyText={core.trades.length === 0 ? undefined : "No trade matches these filters."} />
+        <TradeBlotter rows={rows} sortCtx={sortCtx} emptyText={core.trades.length === 0 ? undefined : "No trade matches these filters."} />
       </Card>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
@@ -186,6 +207,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
             <TrustTable rows={trust} />
           </Card>
         </div>
+      </div>
       </div>
     </PageShell>
   );
