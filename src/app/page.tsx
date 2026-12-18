@@ -1,3 +1,6 @@
+import { loadHistory } from "@/lib/status/history";
+import { RunHistory } from "@/components/dash/RunHistory";
+import { formatEtIst } from "@/lib/public/format";
 import Link from "next/link";
 import { getDb } from "@/db/client";
 import { JOB_SCHEDULES } from "@/lib/jobs/schedules";
@@ -69,67 +72,47 @@ async function loadJobs(): Promise<JobHealth[] | null> {
 }
 
 export default async function StatusPage() {
-  const jobs = await loadJobs();
-  const access = await loadAccess();
-  const safety = await loadSafety();
-  const sw = await loadSwitch();
+  const now = new Date();
+  const [jobs, access, safety, sw, history] = await Promise.all([
+    loadJobs(), loadAccess(), loadSafety(), loadSwitch(), loadHistory(now)
+  ]);
   const live = sw?.mode === "live";
-  const sha = process.env.VERCEL_GIT_COMMIT_SHA;
-  const build = sha ? sha.slice(0, 7) : "local";
-
+  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0,7) ?? "local";
+  const names: Record<string,string> = {
+    heartbeat:"Account heartbeat", "research-tick":"News research", "trade-tick":"Trading cycle",
+    "reconcile-close":"Close reconciliation", "post-close-wrap":"End-of-day review",
+    "daily-report":"Daily report", "daily-report-catchup":"Report retry", "weekly-summary":"Weekly summary"
+  };
   return (
-    <main
-      data-app="anchorline-status"
-      className="mx-auto w-full max-w-2xl flex-1 px-6 py-12"
-    >
-      <h1 className="text-3xl font-semibold tracking-tight">
-        Anchorline News-Driven Trading Pilot
-      </h1>
-      <p className="mt-4 text-base leading-relaxed opacity-80">
-        An autonomous system that reads US market news and trades on a paper
-        account only. A trade opens only when one specific news event, with a
-        source link, justifies it. Every position closes within three trading
-        days, and each decision is explained in writing.
-      </p>
-      <p
-        data-trading={live ? "enabled" : "disabled"}
-        className={`mt-6 rounded-md border px-4 py-2 font-medium ${live ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-amber-500 bg-amber-100 text-amber-900"}`}
-      >
-        {live
-          ? "Trading: enabled (paper account only). Orders go out during US market hours when a news event clears every rule."
-          : sw?.mode === "frozen"
-            ? "Trading: frozen. No orders of any kind are sent."
-            : "Trading: not yet enabled"}
-      </p>
-      <section className="mt-8" data-section="job-health">
-        <h2 className="text-lg font-semibold">Job health</h2>
-        {jobs === null ? (
-          <p className="mt-1 text-sm opacity-70">Status data unavailable</p>
-        ) : (
-          <ul className="mt-2 space-y-2 text-sm">
-            {jobs.map((job) => (
-              <li
-                key={job.schedule}
-                data-job={job.schedule}
-                data-status={job.status ?? "none"}
-                data-finished-at={job.finishedAt ?? ""}
-              >
-                <span className="font-medium">{job.schedule}</span>:{" "}
-                {job.status === null ? (
-                  "not run yet"
-                ) : (
-                  <>
-                    {job.status}
-                    {job.finishedEt && job.finishedIst
-                      ? `, finished ${job.finishedEt} / ${job.finishedIst}`
-                      : ", not finished"}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+    <main data-app="anchorline-status" className="ops">
+      <header><div><h1>System status</h1><p>{formatEtIst(now).both}</p></div>
+        <strong data-trading={live ? "enabled" : "disabled"}>
+          {!sw ? "Trading status unavailable" : live ? "Paper trading enabled" : sw.mode === "frozen" ? "Trading frozen" : "Trading disabled"}
+        </strong>
+      </header>
+      <RunHistory days={history}/>
+      <section data-section="job-health">
+        <h2>Job health</h2>
+        <p>Latest result and finish time · Daily counts include scheduled runs only.</p>
+        {!jobs ? <p>Status data unavailable</p> : <ul>
+          {jobs.map(job => {
+            const spec = JOB_SCHEDULES.find(s => s.name === job.schedule);
+            return <li key={job.schedule} className="ops-job" data-job={job.schedule} data-status={job.status ?? "none"} data-finished-at={job.finishedAt ?? ""}>
+              <b title={job.schedule}>{names[job.schedule] ?? job.schedule}</b>
+              <span className="ops-result">{job.status?.replaceAll("_"," ") ?? "Not run"}</span>
+              <small>{job.finishedEt ? job.finishedEt+" / "+job.finishedIst : job.status ? "Not finished" : "—"}</small>
+              <div className="ops-week">{history?.map(day => {
+                const runs = day.runs.filter(r => r.schedule === job.schedule || (!r.schedule && r.job === spec?.job && JOB_SCHEDULES.filter(s=>s.job===r.job).length === 1));
+                const state = ["error","running","ok"].find(k => runs.some(r => r.status === k)) ?? (runs.length ? "skipped" : "empty");
+                const tip = day.date + " · " + (runs.map(r=>r.status+" "+r.runs).join(", ") || "No matching records");
+                return <span key={day.date} data-outcome={state} title={tip} role="img" aria-label={tip}>{runs.reduce((n,r)=>n+r.runs,0) || "–"}</span>;
+              })}</div>
+            </li>;
+          })}
+        </ul>}
+        {history && <p>Oldest to newest · Green includes successes, red flags a failure, grey indicates skips only and blue indicates a running job. A dash means no matching records.</p>}
       </section>
+      <div className="ops-pair">
       <section className="mt-8" data-section="access-checks" data-testid="access-panel">
         <h2 className="text-lg font-semibold">Access checks</h2>
         {access === null ? (
@@ -174,12 +157,12 @@ export default async function StatusPage() {
           </>
         )}
       </section>
-      <section className="mt-8" data-section="views">
+      </div>\n      <section className="mt-8" data-section="views">
         <h2 className="text-lg font-semibold">Views</h2>
-        <ul className="mt-2 space-y-1 text-sm">
+        <ul className="ops-links">
           {VIEWS.map((v) => (
             <li key={v.href}>
-              <Link href={v.href} className="font-medium text-accent underline underline-offset-2">
+              <Link href={v.href} className="font-medium text-accent">
                 {v.label}
               </Link>{" "}
               <span className="text-muted">{v.note}</span>
@@ -187,7 +170,7 @@ export default async function StatusPage() {
           ))}
         </ul>
       </section>
-      <footer className="mt-12 text-xs opacity-60">
+      <footer className="mt-6 text-xs opacity-60">
         Build: <span data-build-sha={build}>{build}</span>
       </footer>
     </main>
