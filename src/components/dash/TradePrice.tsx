@@ -1,3 +1,4 @@
+import { ChartProbe } from "./ChartProbe";
 import { unstable_cache } from "next/cache";
 import { getAlpaca } from "@/lib/alpaca/client";
 import type { TraceView } from "@/lib/public/trades";
@@ -52,6 +53,7 @@ export async function TradePrice({ view }: { view: TraceView }) {
       {t.statusKey==="closed" && <div><dt>Realized P&amp;L</dt><dd><Pnl v={t.realizedPnl} pct={t.realizedPnlPct}/></dd></div>}
     </dl>
     {bars.length>1 ? <>
+      <ChartProbe samples={bars.map(p=>({label:shortEt(new Date(p.time)),value:p.price,x:x(p)/740,y:y(p.price)/225}))}>
       <svg viewBox="0 0 740 225" role="img" aria-label={t.symbol+" IEX prices and paper executions"}>
         {[high+gap,(high+low)/2,low-gap].map(v=><g key={v}>
           <text x="70" y={y(v)+5} textAnchor="end" fill="#526358" fontSize="14">{formatUsd(v)}</text>
@@ -66,7 +68,7 @@ export async function TradePrice({ view }: { view: TraceView }) {
           <circle r="11" fill={m.side==="buy"?"#006041":"#a64a16"} stroke="white" strokeWidth="2"/>
           <text y="4" textAnchor="middle" fontSize="12" fontWeight="700" fill="white">{m.side==="buy"?"B":"S"}</text>
         </g>)}
-      </svg>
+      </svg></ChartProbe>
       <div className="price-dates"><span>{shortEt(new Date(first))}</span><span>{shortEt(new Date(last))}</span></div>
       <p>Alpaca IEX · 15-minute prices, including any partial interval. Gaps indicate no bars. Paper fills can differ from IEX prices.</p>
     </> : <p>Insufficient IEX price history to draw a chart. Recorded executions are shown below when available.</p>}

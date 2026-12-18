@@ -18,19 +18,20 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   const query = parseBlotterQuery(await searchParams);
   const core = await loadCore();
   if (!core) return <DbDown title="Trades" />;
-  const all = await loadTradeList({ db: getDb() }).catch(() => []);
+  const all = await loadTradeList({ db: getDb() }).catch(() => null);
+  if (!all) return <DbDown title="Holdings" />
   const rows = filterTrades(all, query);
   const positions = new Map(core.positions.map(p => [p.tradeId,p]));
   const exits = new Map(core.trades.map(t => [t.id,t.avgExit]));
   return (
     <PageShell dataView="trades" title="Holdings" lede="Open and closed trades, newest first. Select a stock for its price chart, fills and news. Qty shows remaining shares for open trades and shares bought for closed trades." asOf={core.asOf} now={core.now}>
-      <Card className="mt-4" title="All trades" aside={`${rows.length} shown of ${all.length}`}>
+      <Card className="mt-4" title="Trades">
         <BlotterFilters base="/trades" q={query} rows={all} />
         {rows.length ? <StockTable rows={rows.map(r => {
           const p = positions.get(r.tradeId);
           const closed = r.status === "closed";
           return {
-            id:r.tradeId, symbol:r.symbol, state:r.statusLabel, closed, qty:p?.qty ?? r.qty,
+            headline:r.headline, id:r.tradeId, symbol:r.symbol, state:r.statusLabel, closed, qty:p?.qty ?? r.qty,
             entry:r.avgEntry, price:closed ? exits.get(r.tradeId) ?? null : p?.last ?? null,
             pnl:closed ? r.realizedPnl : p?.pnl ?? null, pct:closed ? r.realizedPnlPct : p?.pnlPct ?? null,
           };

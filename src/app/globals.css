@@ -567,3 +567,40 @@ details > summary::-webkit-details-marker {
  .trade-price svg text {font-size:17px}
  .trade-price .price-dates {font-size:10px}
 }
+
+.stock-tools,.panel-controls,.panel-summary,.probe-value {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stock-tools {margin:16px 0;font-size:13px;color:var(--muted)}
+.stock-tools :is(input,select),.panel-controls button {border:1px solid var(--line-strong);border-radius:7px;background:white;padding:9px 12px;color:var(--ink)}
+.stock-tools input {flex:1;min-width:160px;max-width:400px}
+.stock-tools button,.panel-controls a,.probe-value button {color:var(--accent);font-weight:600}
+.stocks button,.stock-tools button,.panel-controls button,.probe-value button {cursor:pointer}
+.stocks th span {color:var(--faint)}
+.stocks [aria-sort] button {color:var(--accent);font-weight:650}
+.stock-panel {position:fixed;inset:0 0 0 auto;width:min(610px,55vw);height:100dvh;max-height:none;max-width:none;margin:0;padding:0;border:0;background:white;color:var(--ink);box-shadow:-12px 0 36px #10231b14}
+.stock-panel[open] {display:flex;flex-direction:column}
+.stock-panel::backdrop {background:rgb(12 28 24 / 24%)}
+.stock-panel header {padding:16px 24px;border-bottom:1px solid var(--line)}
+.panel-controls {font-size:13px}
+.panel-controls a {margin-left:auto}
+.panel-controls button {padding:0;width:36px;height:36px;font-size:19px}
+.panel-controls button:disabled {opacity:.35;cursor:default}
+.panel-summary {margin-top:16px;font-size:14px}
+.panel-summary strong {font-size:23px;letter-spacing:-.035em}
+.panel-summary>span:nth-child(2) {margin-right:auto;color:var(--muted)}
+.stock-panel iframe {width:100%;border:none;flex:1;min-height:0}
+body:has(.stock-embed)>.al-header {display:none}
+.stock-embed {padding:0 24px 32px}
+.stock-embed .trade-price {border-top:0}
+.probe-plot {position:relative;touch-action:pan-y}
+.probe-plot svg {display:block;max-height:none}
+.probe-line {position:absolute;inset-block:0;pointer-events:none;border-left:1px dashed #68877b}
+.probe-line i {position:absolute;transform:translate(-55%,-50%);width:11px;height:11px;background:var(--accent);border:2px solid white;border-radius:50%;box-shadow:0 0 0 1px var(--accent)}
+.probe-value {justify-content:space-between;font-size:12px;color:var(--muted);margin:12px 0}
+.probe-value output {color:var(--ink);font-weight:600}
+@media(max-width:800px){
+ .stock-panel {width:100vw}
+ .stock-panel header {padding:12px 16px}
+ .stock-embed {padding-inline:16px}
+ .panel-summary {gap:7px;font-size:13px}
+ .stock-tools input {flex-basis:100%;max-width:none}
+}

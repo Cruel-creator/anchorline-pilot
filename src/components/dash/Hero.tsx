@@ -1,3 +1,4 @@
+import { ChartProbe } from "./ChartProbe";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { RANGES, type RangeKey } from "@/lib/dash/range";
@@ -94,7 +95,9 @@ function ChartSvg({
   const cmp = comparison && comparison.length >= 2 ? smooth(comparison.map((p, i) => [x(i, comparison.length), y(p.value)] as const)) : null;
   const by = y(baseline);
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} role={hidden ? undefined : "img"} aria-label={hidden ? undefined : label} aria-hidden={hidden || undefined} className={`h-auto w-full ${className}`}>
+    <div className={className}>
+    <ChartProbe baseline={baseline} samples={points.map((p,i)=>({label:p.date,value:p.value,x:xy[i][0]/w,y:xy[i][1]/h}))}>
+    <svg viewBox={`0 0 ${w} ${h}`} role={hidden ? undefined : "img"} aria-label={hidden ? undefined : label} aria-hidden={hidden || undefined} className="h-auto w-full">
       {hidden ? null : <title>{label}</title>}
       <line x1={padL} x2={w - padR} y1={by} y2={by} stroke="var(--faint)" strokeWidth="1" strokeDasharray="4 4" />
       <text x={padL} y={up ? by + font + 4 : by - 6} fontSize={font} fill="var(--faint)">
@@ -115,6 +118,7 @@ function ChartSvg({
         {last.date}
       </text>
     </svg>
+    </ChartProbe></div>
   );
 }
 
