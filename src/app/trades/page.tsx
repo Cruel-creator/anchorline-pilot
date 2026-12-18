@@ -28,7 +28,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
         <BlotterFilters base="/trades" q={query} rows={all} />
         <TradeListTable rows={rows} links={links} emptyText={all.length > 0 ? "No trade matches these filters." : undefined} />
       </Card>
-      <div className="mt-6"><ComplianceScoreboard board={core.board} compact /></div>
+      <div className="mt-6"><ComplianceScoreboard board={core.board} cash={core.account?.cash} compact /></div>
     </PageShell>
   );
 }
