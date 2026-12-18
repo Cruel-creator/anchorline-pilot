@@ -1,3 +1,7 @@
+import Link from "next/link";
+import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
+import { reports } from "@/db/tables";
+import { REPORT_KIND } from "@/lib/reports/store";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { getDb } from "@/db/client";
@@ -87,12 +91,22 @@ export default async function ReportPage({ params }: { params: Promise<{ date: s
   }
   const facts = parsed.data;
   const generated = new Date(facts.generatedAt);
-  const asOf = generated.getTime() > readAt.getTime() ? generated : readAt;
+  const asOf = generated;
+  const archive = await getDb().select({day:reports.reportDate}).from(reports)
+    .where(and(eq(reports.kind,REPORT_KIND), ne(reports.status,"building"), isNotNull(reports.factPack)))
+    .orderBy(desc(reports.reportDate)).limit(10).catch(()=>[]);
 
   return (
     <PublicPage title="Pre-open report" width="wide" asOf={asOf}>
       <article data-report-date={facts.sessionDate} data-report-status={statusKey(found.row.status)} data-build-mode={facts.buildMode}>
-        <h2 className="text-2xl font-semibold tracking-tight">{formatSessionDate(facts.sessionDate)}</h2>
+        <div className="report-heading">
+          <h2>{formatSessionDate(facts.sessionDate)}</h2>
+          <a data-pdf-link href={`/reports/${facts.sessionDate}/pdf`} download={`Anchorline-${facts.sessionDate}.pdf`}>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/>
+            </svg>Download PDF
+          </a>
+        </div>
         {facts.buildMode === "script" ? (
           <p className="mt-3 rounded border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900">Built manually, not by the scheduled run</p>
         ) : null}
@@ -100,11 +114,9 @@ export default async function ReportPage({ params }: { params: Promise<{ date: s
         <p className="mt-1 text-sm text-zinc-600" data-delivery={statusKey(found.row.status)}>
           Delivery: {DELIVERY_LABELS[found.row.status] ?? "Unknown"}
         </p>
-        <p className="mt-1 text-sm">
-          <a data-pdf-link href={`/reports/${facts.sessionDate}/pdf`} className="text-teal-700 underline underline-offset-2">
-            Download PDF
-          </a>
-        </p>
+        {archive.length>1 && <nav className="report-days" aria-label="Recent reports">
+          {archive.map(({day})=><Link key={day} aria-current={day===date?"page":undefined} href={`/reports/${day}`}>{formatSessionDate(day).replace(/,? \d{4}$/,"")}</Link>)}
+        </nav>}
         <ReportSections facts={facts} />
       </article>
     </PublicPage>

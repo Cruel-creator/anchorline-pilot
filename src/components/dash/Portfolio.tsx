@@ -48,8 +48,13 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
   const peak=Math.max(1,...drivers.map(d=>d.amount.abs().toNumber()));
   const visible=(realized ? closed : open).filter(p=>!filter || (realized || !sector ? p.symbol : p.sector || "Other")===filter);
   const cashPct=reserve && equity?.gt(0) ? reserve.div(equity).times(100).toFixed(1)+"%" : "—";
+  const up = open.filter(p=>dec(p.pnl)?.gt(0)).length;
+  const quotes = open.filter(p=>dec(p.pnl)).length;
   return <main data-view="owner" className="folio">
-    <div className="folio-heading"><h1>Portfolio</h1><span>{timestamp ? "As of "+timestamp : "Account data unavailable"}</span></div>
+    <div className="folio-heading">
+      <div><h1>Portfolio overview</h1><p>{quotes ? `${up} of ${quotes} priced positions are above their entry price.` : "Track your paper investments and the news behind them."}</p></div>
+      <Link className="brief-link" href="/reports/latest">Latest report <span aria-hidden="true">↗</span></Link>
+    </div>
     <div className="folio-grid">
       <section className="folio-balance">
         <svg className="folio-waves" viewBox="0 0 660 300" preserveAspectRatio="none" aria-hidden="true">
@@ -62,6 +67,9 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
           <div><dt>Invested</dt><dd>{invested ? formatUsd(invested.toFixed(2)) : "—"}</dd></div>
           <div><dt>Cash · {cashPct}</dt><dd>{cash ? formatUsd(cash) : "—"}</dd></div>
         </dl>
+        {cashPct!=="—" && Number.parseFloat(cashPct)>=0 && Number.parseFloat(cashPct)<=100 &&
+          <div className="fund-track" aria-hidden="true"><i style={{width:cashPct}}/></div>}
+        <small className="as-of">{timestamp ? "As of "+timestamp : "Account data unavailable"}</small>
       </section>
       <section className="folio-allocation">
         <div className="folio-head"><h2>Allocation</h2>
@@ -84,11 +92,11 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
             <i style={{background:s.color}}/>{s.name.replace(/([a-z])([A-Z])/g,"$1 $2")}<b>{s.pct.toFixed(1)}%</b>
           </button>)}</div>
         </div> : <p>{open.length || invested?.gt(0) ? "Allocation unavailable until account and trade values agree." : "No open positions."}</p>}
-        <small>Share of invested capital · Cash excluded</small>
+        <small>Invested capital only · Select a segment to filter</small>
       </section>
     </div>
     <div className="folio-strip">
-      <Link href="/compliance">Pilot trades <b>{closed.length} / {target}</b></Link>
+      <Link href="/compliance">Pilot trades <progress aria-label="Completed pilot trades" value={Math.min(closed.length,target)} max={target}/><b>{closed.length} / {target}</b></Link>
       <span>Profitable <b>{closed.filter(t=>dec(t.pnl)?.gt(0)).length} of {closed.length}</b></span>
       <Link href="/compliance">Risk checks <b style={{color:risk==="pass"?"var(--accent)":"var(--warn)"}}>{risk==="pass"?"Passed":risk==="fail"?"Breach":"Unverified"} ↗</b></Link>
     </div>
@@ -99,11 +107,11 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
           {["Open","Closed"].map((label,i)=><button key={label} aria-pressed={realized===!!i} onClick={()=>{setRealized(!!i);setFilter("");}}>{label} {i?closed.length:open.length}</button>)}
         </div></div>
         {filter && <button className="folio-clear" onClick={()=>setFilter("")}>{filter} × Clear filter</button>}
-        {visible.length ? <StockTable key={String(realized)+filter} openOnly={!realized} rows={visible}/> : <p>No matching holdings.</p>}
-        <Link className="folio-link" href="/trades">View all trades →</Link>
+        {visible.length ? <StockTable compact key={String(realized)+filter} openOnly={!realized} rows={visible}/> : <p>No matching holdings.</p>}
+        <Link className="folio-link" href="/trades">View quantities and prices →</Link>
       </section>
       <section className="folio-drivers">
-        <div className="folio-head"><h2>Realized P&amp;L</h2><b>{closed.length ? formatSignedUsd(sumDec(closed.map(t=>t.pnl)).toFixed(2)) : "—"}</b></div>
+        <div className="folio-head"><h2>Closed gains &amp; losses</h2><b>{closed.length ? formatSignedUsd(sumDec(closed.map(t=>t.pnl)).toFixed(2)) : "—"}</b></div>
         <small>Closed pilot trades · 14–18 Dec 2026</small>
         {!drivers.length && <p>No completed pilot trades yet.</p>}
         {(expanded ? drivers : drivers.length>8 ? [...drivers.slice(0,4),...drivers.slice(-4)] : drivers).map(d=><button key={d.name} aria-pressed={realized && filter===d.name} onClick={()=>focus(d.name,true)}>

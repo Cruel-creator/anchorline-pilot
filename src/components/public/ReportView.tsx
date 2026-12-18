@@ -1,3 +1,4 @@
+import { dec } from "@/lib/dash/num";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatEtIst, formatPct, formatQty, formatSignedUsd, formatUsd } from "@/lib/public/format";
@@ -8,10 +9,10 @@ import { exitReasonLabel, safeHref } from "@/lib/reports/render";
 // token or raw JSON is printed; React escapes every string and only http and https links are emitted.
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section data-section={id} className="mt-8">
-      <h3 className="border-b border-zinc-200 pb-1 text-base font-semibold text-teal-800">{title}</h3>
+    <details data-section={id} className="report-section">
+      <summary>{title}</summary>
       <div className="mt-3 space-y-3 text-sm">{children}</div>
-    </section>
+    </details>
   );
 }
 
@@ -42,7 +43,7 @@ function TradeCard({ t, extra }: { t: TradeLine | OpenLine; extra?: ReactNode })
       </p>
       {extra}
       <p className="mt-1">
-        <Link href={`/trades/${t.tradeId}`} className="text-teal-700 underline underline-offset-2">
+        <Link prefetch={false} href={`/trades/${t.tradeId}`} className="text-teal-700 underline underline-offset-2">
           Full trace
         </Link>
       </p>
@@ -72,30 +73,38 @@ function TradeList({ lines, omitted }: { lines: TradeLine[]; omitted: number }) 
 }
 
 export function ReportSections({ facts }: { facts: ReportFacts }) {
+  const account=facts.account;
+  const cash=dec(account?.cash);
+  const equity=dec(account?.equity);
+  const share=cash && equity?.gt(0) && cash.gte(0) && cash.lte(equity) ? cash.div(equity).times(100).toFixed(1) : null;
+  const sold=facts.sold.filter(t=>dec(t.pnl)).sort((a,b)=>Number(b.pnl)-Number(a.pnl));
+  const peak=Math.max(0.01,...sold.map(t=>Math.abs(Number(t.pnl))));
   const quiet = facts.bought.length === 0 && facts.sold.length === 0;
   return (
     <>
-      <Section id="portfolio" title="Portfolio">
-        {facts.account ? (
-          <dl data-portfolio className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-            <dt className="text-zinc-500">Portfolio value</dt>
-            <dd className="font-medium">{formatUsd(facts.account.equity)}</dd>
-            <dt className="text-zinc-500">Against the {formatUsd(facts.account.startingNav)} start</dt>
-            <dd>
-              {formatSignedUsd(facts.account.pnlVsStart)} ({formatPct(facts.account.returnPct)})
-            </dd>
-            <dt className="text-zinc-500">Cash</dt>
-            <dd>{formatUsd(facts.account.cash)}</dd>
-            <dt className="text-zinc-500">Open positions</dt>
-            <dd>{facts.account.openPositions}</dd>
-          </dl>
-        ) : (
-          <p data-portfolio-unavailable className="text-zinc-600">
-            Portfolio value was unavailable when this report was built.
-          </p>
-        )}
-        {quiet ? <p className="text-zinc-700">No trades were opened or closed since the previous session&apos;s open.</p> : null}
-      </Section>
+      <section className="report-visual" data-section="portfolio">
+        {account ? <div data-portfolio>
+          <h3>Portfolio at report time</h3>
+          <strong>{formatUsd(account.equity)}</strong>
+          <p>{formatSignedUsd(account.pnlVsStart)} ({formatPct(account.returnPct)}) since start</p>
+          {share !== null && <>
+            <div className="fund-track" aria-hidden="true"><i style={{width:share+"%"}}/></div>
+            <div className="fund-legend"><span>Invested {(100-Number(share)).toFixed(1)}%</span><span>Cash {share}%</span></div>
+          </>}
+          <small>{formatUsd(account.cash)} cash · {account.openPositions} open positions</small>
+        </div> : <p data-portfolio-unavailable>Account snapshot unavailable.</p>}
+        <div className="report-sales">
+          <h3>Gains and losses on sales</h3>
+          <small>Since the previous market open · USD</small>
+          {sold.map(t=><Link key={t.tradeId} prefetch={false} href={`/trades/${t.tradeId}`}>
+            <b>{t.symbol}</b><span aria-hidden="true"><i style={{width:Math.abs(Number(t.pnl))/peak*50+"%",left:Number(t.pnl)>=0?"50%":undefined,right:Number(t.pnl)<0?"50%":undefined,background:Number(t.pnl)<0?"#b75237":"#157257"}}/></span>
+            {formatSignedUsd(t.pnl!)}
+          </Link>)}
+          {!sold.length && <p>{quiet ? "No purchases or sales in this period." : facts.sold.length ? "Sale results unavailable." : "No sales in this period."}</p>}
+          {facts.truncated.sold>0 && <small>{facts.truncated.sold} additional sales omitted.</small>}
+        </div>
+      </section>
+      <h3 className="report-sub">Trade records</h3>
       <Section id="bought" title={`Bought since the previous open (${facts.bought.length + facts.truncated.bought})`}>
         <TradeList lines={facts.bought} omitted={facts.truncated.bought} />
       </Section>
@@ -135,7 +144,7 @@ export function ReportSections({ facts }: { facts: ReportFacts }) {
         </p>
         <TradeList lines={facts.earlier} omitted={facts.truncated.earlier} />
       </Section>
-      <Section id="rules" title="Rule changes">
+      <Section id="rules" title={`Rule changes (${facts.ruleChanges.length})`}>
         {facts.ruleChanges.length === 0 ? (
           <Empty />
         ) : (

@@ -24,9 +24,9 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   const positions = new Map(core.positions.map(p => [p.tradeId,p]));
   const exits = new Map(core.trades.map(t => [t.id,t.avgExit]));
   return (
-    <PageShell dataView="trades" title="Holdings" lede="Open and closed trades, newest first. Select a stock for its price chart, fills and news. Qty shows remaining shares for open trades and shares bought for closed trades." asOf={core.asOf} now={core.now}>
+    <PageShell dataView="trades" title="Holdings" lede="Select a ticker to explore the price chart, buy and sell history, and original news." asOf={core.asOf} now={core.now}>
       <Card className="mt-4" title="Trades">
-        <BlotterFilters base="/trades" q={query} rows={all} />
+        <details className="more-data" open={!!(query.source || query.catalyst || query.status!=="all")}><summary>Filter by status, news source or event</summary><BlotterFilters base="/trades" q={query} rows={all} /></details>
         {rows.length ? <StockTable rows={rows.map(r => {
           const p = positions.get(r.tradeId);
           const closed = r.status === "closed";
@@ -36,6 +36,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
             pnl:closed ? r.realizedPnl : p?.pnl ?? null, pct:closed ? r.realizedPnlPct : p?.pnlPct ?? null,
           };
         })}/> : <Empty>{all.length ? "No trades match the filters." : "No trades to display."}</Empty>}
+        <p className="mt-4 text-xs text-muted">Quantity shows shares remaining for open trades and shares bought for closed trades.</p>
       </Card>
       <div className="mt-6"><ComplianceScoreboard board={core.board} cash={core.account?.cash} compact /></div>
     </PageShell>

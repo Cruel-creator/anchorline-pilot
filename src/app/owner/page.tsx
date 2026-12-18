@@ -33,8 +33,8 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
       id:t.id, symbol:t.symbol, state:"Closed", closed:true, qty:t.qty, entry:t.avgEntry, price:t.avgExit,
       pnl:t.realizedPnl, pct:t.realizedPnlPct, sector:t.sector, value:null, headline:t.headline
     }))}>
-    {series.length>=2 && <details className="folio-history" open={range!=="all"}>
-      <summary>Portfolio history</summary>
+    {series.length>=2 && <details className="folio-history" open>
+      <summary>Value over time</summary>
       <RangeChips base="/owner" range={range}/>
       <HeroChart points={series} baseline={Number(STARTING_NAV)} label="Portfolio value by date"/>
     </details>}

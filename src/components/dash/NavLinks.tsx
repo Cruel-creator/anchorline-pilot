@@ -13,7 +13,7 @@ export const NAV = [
   {href:"/family", label:"Family view"},
   {href:"/costs", label:"Costs"},
   {href:"/compliance", label:"Compliance"},
-  {href:"/", label:"System status"},
+  {href:"/status", label:"System status"},
 ] as const;
 
 export function NavLinks() {

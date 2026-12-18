@@ -23,7 +23,7 @@ export type StockRow = {
   overdue?: boolean;
 };
 
-export function StockTable({ rows, openOnly = false }: { rows: StockRow[]; openOnly?: boolean }) {
+export function StockTable({ rows, openOnly = false, compact = false }: { rows: StockRow[]; openOnly?: boolean; compact?: boolean }) {
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState("recent");
   const [selected, select] = useState<string | null>(null);
@@ -41,9 +41,10 @@ export function StockTable({ rows, openOnly = false }: { rows: StockRow[]; openO
       return sign*left.comparedTo(right);
     });
   }
+  const peak = Math.max(.0001,...visible.map(r=>Math.abs(Number(r.pct)||0)));
   const index = visible.findIndex(r=>r.id===selected);
   return <>
-    {!openOnly && <div className="stock-tools">
+    {!openOnly && !compact && <div className="stock-tools">
       <input type="search" aria-label="Search ticker or news headline" placeholder="Search ticker or news headline" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Sort holdings" value={order} onChange={e=>setOrder(e.target.value)}>
         <option value="recent">Newest first</option>
@@ -52,7 +53,23 @@ export function StockTable({ rows, openOnly = false }: { rows: StockRow[]; openO
       <span role="status">{visible.length} of {rows.length}</span>
       {(order!=="recent" || search) && <button type="button" onClick={()=>{setOrder("recent");setSearch("");}}>Reset</button>}
     </div>}
-    {!visible.length ? <p className="py-5 text-muted">No matches. Try a different ticker or clear your search.</p> :
+    {compact ? <div className="simple-list">
+      <div className="simple-key"><span>Stock</span><span>{openOnly ? "Open return" : "Final return"}</span><span>Profit / loss</span></div>
+      {visible.map(r=>{
+        const value=Number(r.pct);
+        return <div key={r.id} className="simple-row">
+          <Link prefetch={false} aria-haspopup="dialog" href={`/trades/${r.id}`} onClick={e=>{
+            if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {e.preventDefault();select(r.id);}
+          }}>{r.symbol} ›</Link>
+          <div className="simple-return"><span aria-hidden="true"><i style={{
+            width:Math.abs(value)/peak*50+"%", background:value<0?"#bc593e":"#1c7960",
+            left:value<0?undefined:"50%", right:value<0?"50%":undefined
+          }}/></span><PctPnl v={r.pct}/></div>
+          <Pnl v={r.pnl}/>
+          {r.overdue && <b className="text-neg">Exit overdue</b>}
+        </div>;
+      })}
+    </div> : !visible.length ? <p className="py-5 text-muted">No matches. Try a different ticker or clear your search.</p> :
     <table className="stocks" data-table="trade-list">
     <thead><tr>
       {keys.map(k=><th key={k} aria-sort={key===k ? direction==="asc"?"ascending":"descending" : undefined}>

@@ -21,7 +21,7 @@ export function PublicPage({
       <header className="border-b border-zinc-200">
         <div className={`mx-auto flex w-full items-baseline justify-between gap-4 px-6 py-4 ${width === "wide" ? "max-w-5xl" : "max-w-2xl"}`}>
           <h1 className="text-xl font-semibold tracking-tight text-teal-800">{title}</h1>
-          <Link href="/" className="text-sm text-teal-700 underline-offset-2 hover:underline">
+          <Link href="/status" className="text-sm text-teal-700 underline-offset-2 hover:underline">
             Status
           </Link>
         </div>
