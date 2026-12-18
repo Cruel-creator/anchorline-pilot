@@ -1,3 +1,5 @@
+import { STARTING_NAV } from "@/lib/reports/facts";
+import { inPilot, periodChange } from "./pilot";
 import { getDb } from "@/db/client";
 import type { Session } from "@/lib/calendar/sessions";
 import { readAccountSafely } from "@/lib/public/accountCache";
@@ -10,7 +12,6 @@ import {
   equitySeries,
   isOpen,
   openRisk,
-  pnlSince,
   positionViews,
   returnsVsStart,
   scoreInputsFromTrades,
@@ -59,7 +60,10 @@ export function assembleCore(raw: RawCore): Core {
   const todayEt = etDateOf(raw.now);
   const open = raw.trades.filter(isOpen);
   const positions = positionViews(open, raw.account, raw.sessions, todayEt);
-  const board = computeScoreboard({ account: raw.account, ...scoreInputsFromTrades(raw.trades), sessions: raw.sessions, todayEt });
+  const stats = winStats(raw.trades.filter(t => inPilot(
+    t.entryAt && etDateOf(t.entryAt), t.exitAt && etDateOf(t.exitAt),
+  )));
+  const board = computeScoreboard({ account: raw.account, ...scoreInputsFromTrades(raw.trades), completedCount: stats.n, sessions: raw.sessions, todayEt });
   const equity = raw.account?.equity ?? null;
   return {
     ...raw,
@@ -69,11 +73,11 @@ export function assembleCore(raw: RawCore): Core {
     board,
     returns: returnsVsStart(equity),
     risk: openRisk(positions, equity),
-    series: equitySeries(raw.history, equity, todayEt),
-    dayPnl: pnlSince(raw.history, equity, todayEt),
-    weekPnl: pnlSince(raw.history, equity, weekStart(todayEt)),
+    series: equitySeries(raw.history, equity, todayEt).filter(p => !p.date.endsWith("~start")),
+    dayPnl: periodChange(raw.history, raw.sessions, equity, todayEt, STARTING_NAV),
+    weekPnl: periodChange(raw.history, raw.sessions, equity, weekStart(todayEt), STARTING_NAV),
     exits: exitsTimeline(positions, raw.sessions, todayEt),
-    stats: winStats(raw.trades),
+    stats,
     asOf: raw.account?.asOf ?? raw.now,
   };
 }

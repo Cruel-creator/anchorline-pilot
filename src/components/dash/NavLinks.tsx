@@ -2,42 +2,41 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useRef } from "react";
 
-export const NAV: ReadonlyArray<{ href: string; label: string }> = [
-  { href: "/owner", label: "Owner" },
-  { href: "/karthik", label: "Karthik" },
-  { href: "/family", label: "Family" },
-  { href: "/trades", label: "Trades" },
-  { href: "/reports/latest", label: "Reports" },
-  { href: "/costs", label: "Costs" },
-  { href: "/compliance", label: "Compliance" },
-  { href: "/", label: "Status" },
-];
+export const NAV = [
+  {href:"/owner", label:"Overview"},
+  {href:"/trades", label:"Holdings"},
+  {href:"/activity", label:"Activity"},
+  {href:"/reports/latest", label:"Reports"},
+  {href:"/karthik", label:"Karthik’s desk"},
+  {href:"/family", label:"Family view"},
+  {href:"/costs", label:"Costs"},
+  {href:"/compliance", label:"Compliance"},
+  {href:"/", label:"System status"},
+] as const;
 
-function isActive(path: string, href: string): boolean {
-  if (href === "/") return path === "/";
-  if (href === "/reports/latest") return path.startsWith("/reports");
-  return path === href || path.startsWith(`${href}/`);
-}
-
-// The only client code in the shell: it highlights the current view. Everything else is server-rendered.
 export function NavLinks() {
-  const path = usePathname() ?? "/";
-  return (
-    <nav aria-label="Views" className="-mb-px flex gap-1 overflow-x-auto whitespace-nowrap">
-      {NAV.map((n) => {
-        const active = isActive(path, n.href);
-        return (
-          <Link
-            key={n.href}
-            href={n.href}
-            aria-current={active ? "page" : undefined}
-            className={`border-b-2 px-3 py-2 text-sm font-medium ${active ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"}`}
-          >
-            {n.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  const path = usePathname();
+  const menu = useRef<HTMLDetailsElement>(null);
+  const active = (href:string) => href === "/" ? path === "/" : path.split("/")[1] === href.split("/")[1];
+  function close() { if (menu.current) menu.current.open = false; }
+  function item({href,label}: typeof NAV[number]) {
+    return <Link key={href} href={href} onClick={close} aria-current={active(href) ? "page" : undefined}>{label}</Link>;
+  }
+  return <>
+    <nav className="al-tabs" aria-label="Portfolio">{NAV.slice(0,4).map(item)}</nav>
+    <span className="al-paper">Paper trading</span>
+    <details ref={menu} className="al-menu" onBlur={e => {
+      if (!e.currentTarget.contains(e.relatedTarget)) close();
+    }} onKeyDown={e => {
+      if (e.key === "Escape") {
+        close();
+        menu.current?.querySelector("summary")?.focus();
+      }
+    }}>
+      <summary>{NAV.slice(4).find(n => active(n.href))?.label ?? "More"} <span aria-hidden="true">⌄</span></summary>
+      <nav aria-label="Other views">{NAV.slice(4).map(item)}</nav>
+    </details>
+  </>;
 }

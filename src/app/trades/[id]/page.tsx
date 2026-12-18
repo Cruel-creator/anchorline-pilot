@@ -31,10 +31,10 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
   }
   if (!view) notFound();
   return (
-    <PageShell dataView="trade" title="Trade trace" lede="Why the bot made this trade, step by step, with the source." asOf={now} now={now} width="narrow">
+    <PageShell dataView="trade" title="Trade details" asOf={now} now={now} width="narrow">
       <p className="mb-4 text-sm">
         <Link href="/trades" className="text-accent underline underline-offset-2">
-          All trades
+          ← Back to holdings
         </Link>
       </p>
       <TradeTraceView view={view} />

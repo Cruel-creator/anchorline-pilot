@@ -59,7 +59,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
       </header>
 
       <section className="mb-6 rounded-lg border border-line bg-card p-4" data-section="why">
-        <h2 className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">Why the bot acted</h2>
+        <h2 className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">Investment rationale</h2>
         <p className="mt-1 text-base leading-snug">{trade.rationale || "No written reason is stored for this trade."}</p>
       </section>
 

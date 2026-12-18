@@ -1,3 +1,4 @@
+import { PilotProgress } from "@/components/dash/PilotProgress";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
@@ -56,9 +57,9 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
   if (!core) return <DbDown title="Desk view" />;
   const db = getDb();
   const [usage, funnel, decisions, rules, trust, cooldowns, jobs] = await Promise.all([
-    safe<UsageRec[]>(loadUsage(db, 30), []),
+    safe<UsageRec[] | null>(loadUsage(db, 30), null),
     safe<Funnel | null>(loadFunnel(db, etDayStart(core.todayEt)), null),
-    safe<DecisionView[]>(loadDecisions(db, false, 10), []),
+    safe<DecisionView[] | null>(loadDecisions(db, false, 50), null),
     safe<RulesData | null>(loadRules(db), null),
     safe<TrustRowView[]>(loadTrust(db), []),
     safe<CooldownView[]>(loadCooldowns(db), []),
@@ -71,7 +72,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
   ]);
 
   const { returns, risk, stats, positions } = core;
-  const costs = computeCosts(core.trades, usage, core.daily);
+  const costs = computeCosts(core.trades, usage ?? [], core.daily);
   const alerts = buildAlerts({ board: core.board, jobs, asOf: core.account?.asOf ?? null, now: core.now });
   const cash = core.account ? dec(core.account.cash) : null;
   const eq = core.account ? dec(core.account.equity) : null;
@@ -104,6 +105,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
     <PageShell dataView="karthik" title="Desk view" lede="Positions, trades, risk and cost for the paper book." asOf={core.asOf} now={core.now}>
       <div className="desk" data-desk>
       <AlertsBanner alerts={alerts} />
+      <PilotProgress completed={stats.n} open={core.open.length} today={core.todayEt} />
       {core.account === null ? (
         <div className="mt-3">
           <Unavailable />
@@ -117,8 +119,8 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
           value={returns.nav ? usd0(returns.nav) : "—"}
           sub={returns.returnFraction ? <>vs {usd0(STARTING_NAV)}: <PctPnl v={returns.returnFraction} /></> : `vs ${usd0(STARTING_NAV)} start`}
         />
-        <Kpi label="Day P&L" tip="Change in NAV since the previous close." value={<Pnl v={core.dayPnl} />} sub="vs last close" />
-        <Kpi label="Week P&L" tip="Change in NAV since the close before this week began." value={<Pnl v={core.weekPnl} />} sub="since Monday" />
+        <Kpi label="Day P&L" tip="Change in NAV since the previous close." value={<Pnl v={core.dayPnl} />} sub={core.dayPnl === null ? "Comparison unavailable" : core.todayEt === "2026-12-14" ? "vs pilot start" : "vs last close"} />
+        <Kpi label="Week P&L" tip="Change in NAV since the close before this week began." value={<Pnl v={core.weekPnl} />} sub={core.weekPnl === null ? "Comparison unavailable" : "since Monday"} />
         <Kpi
           tone="amber"
           label="Open risk"
@@ -138,10 +140,10 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
           tone="amber"
           label="AI cost today"
           tip="Gemini spend since midnight ET, from the token ledger."
-          value={usd4(costOnDay(usage, core.todayEt))}
+          value={usage ? usd4(costOnDay(usage, core.todayEt)) : "Unavailable"}
           sub={
             <Link href="/costs" className="text-accent underline underline-offset-2">
-              cost per trade
+              View daily spend
             </Link>
           }
         />
@@ -190,16 +192,26 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
         <Card title="Exposure by sector" tip="Share of NAV held in each sector right now.">
           <HBars label="Open exposure by sector as a share of NAV" fmt={(n) => `${(n * 100).toFixed(1)}%`} rows={sectors.map((s) => ({ label: s.sector, value: s.pct }))} />
         </Card>
-        <Card title="Daily AI and infrastructure cost" aside={`${tokens14.toLocaleString("en-US")} tokens, last 14 days`}>
-          <BarChart bars={costBars} label="Daily running cost in dollars" fmt={(n) => `$${n.toFixed(2)}`} />
+        <Card title="Daily AI and infrastructure cost" aside={usage ? `${tokens14.toLocaleString("en-US")} tokens, last 14 days` : "Cost ledger unavailable"}>
+          {usage && <BarChart bars={costBars} label="Daily running cost in dollars" fmt={(n) => `$${n.toFixed(2)}`} />}
         </Card>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card title="Live news funnel" aside="today, ET">
+        <Card title="News and trading activity" aside="today, ET">
           {funnel ? <FunnelStrip f={funnel} /> : <p className="text-sm text-muted">Funnel data unavailable.</p>}
+          <p className="mt-3 text-xs text-muted">Articles, assessments and entries use their own timestamps. Today’s entries can follow earlier news. A BUY is a recommendation, not a fill.</p>
           <h3 className="mb-1 mt-4 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">10 latest decisions</h3>
-          <DecisionsList rows={decisions} />
+          {decisions ? <DecisionsList rows={decisions.slice(0, 10)} /> : <p>Decision history unavailable.</p>}
+          {decisions && decisions.length > 0 && (
+            <details className="mt-4 rounded-lg border border-line p-3 text-sm">
+              <summary className="cursor-pointer font-medium">Review non-buy decisions · {decisions.filter(d => d.decision !== "BUY").length} of the last {decisions.length}</summary>
+              <p className="my-2 text-xs text-muted">Recent valid AI decisions across sessions. Later risk checks and order failures are outside this sample.</p>
+              {decisions.some(d => d.decision !== "BUY")
+                ? <DecisionsList rows={decisions.filter(d => d.decision !== "BUY")} />
+                : <p>All decisions in this sample were buys.</p>}
+            </details>
+          )}
         </Card>
         <div className="space-y-4">
           <Card title="Rules">
