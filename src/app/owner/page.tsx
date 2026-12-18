@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { DbDown } from "@/components/dash/DbDown";
 import { HeroChart, RangeChips } from "@/components/dash/Hero";
-import { PctPnl, Pnl, Unavailable } from "@/components/dash/ui";
+import { Pnl, Unavailable } from "@/components/dash/ui";
 import { loadCore } from "@/lib/dash/core";
-import { shortDate } from "@/lib/dash/fmt";
+import { StockTable } from "@/components/dash/StockTable";
 import { dec } from "@/lib/dash/num";
 import { filterSeries, parseRange } from "@/lib/dash/range";
 import { formatEtIst, formatUsd } from "@/lib/public/format";
@@ -45,14 +45,10 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
       <Link href="/compliance">Risk checks <strong className={board.overall === "pass" ? "text-accent" : "text-warn"}>{board.overall === "pass" ? "Passed" : board.overall === "fail" ? "Breach" : "Unverified"} ›</strong></Link>
     </div>
     <div className="al-split al-heading"><h2>Open holdings</h2><Link href="/trades">All trades →</Link></div>
-    {positions.length ? <table className="al-table">
-      <thead><tr><th>Symbol</th><th>Open P&amp;L</th><th>Return</th><th>Planned exit</th><th aria-label="Details"/></tr></thead>
-      <tbody>{positions.map(p => <tr key={p.tradeId}>
-        <td><Link href={`/trades/${p.tradeId}`}>{p.symbol}</Link></td>
-        <td><Pnl v={p.pnl}/></td><td><PctPnl v={p.pnlPct}/></td>
-        <td>{p.overdue ? <strong className="text-neg">Overdue</strong> : p.plannedExitDate ? shortDate(p.plannedExitDate).slice(4) : "—"}</td><td aria-hidden="true">›</td>
-      </tr>)}</tbody>
-    </table> : <p className="py-6 text-muted">No open holdings in the trade ledger.</p>}
+    {positions.length ? <StockTable openOnly rows={positions.map(p => ({
+      id:p.tradeId, symbol:p.symbol, state:"Open", closed:false, qty:p.qty, entry:p.entry, price:p.last,
+      pnl:p.pnl, pct:p.pnlPct, planned:p.plannedExitDate, overdue:p.overdue
+    }))}/> : <p className="py-6 text-muted">No open holdings in the trade ledger.</p>}
     <footer className="al-split"><span>USD · Paper account</span><Link href="/activity">Recent activity →</Link></footer>
   </main>;
 }

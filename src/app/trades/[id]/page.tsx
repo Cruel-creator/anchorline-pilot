@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { TradePrice } from "@/components/dash/TradePrice";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,7 +13,7 @@ import { etDateOf } from "@/lib/public/format";
 import { isTradeId, loadTradeTrace, type TraceView } from "@/lib/public/trades";
 
 // Public trade permalink (DASH-02, D-04, D-16). Read-only. A malformed id 404s before any database call; this page
-// makes no Alpaca call. Rendered from the whitelisted view only.
+// uses read-only market history after validating the public trade.
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Trade trace - Anchorline Pilot", robots: { index: false } };
 
@@ -37,6 +39,7 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
           ← Back to holdings
         </Link>
       </p>
+      <Suspense fallback={<p>Loading share prices…</p>}><TradePrice view={view}/></Suspense>
       <TradeTraceView view={view} />
     </PageShell>
   );
