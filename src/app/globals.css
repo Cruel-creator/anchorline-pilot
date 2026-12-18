@@ -3,14 +3,14 @@
 /* Anchorline design system: calm trading desk. Teal is the primary accent, a warm amber secondary marks highlights,
    soft tints colour cards and pills. Green and red are reserved for P&L (and breaches). Text pairs are AA (4.5:1). */
 :root {
-  --bg: #fafaf7;
+  --bg: #ffffff;
   --card: #ffffff;
   --ink: #111827;
   --muted: #4b5563;
   --faint: #6b7280;
   --line: #e5e7eb;
   --line-strong: #d1d5db;
-  --accent: #0f766e;
+  --accent: #065c39;
   --accent-soft: #e6f2f1;
   --pos: #15803d;
   --neg: #b91c1c;
@@ -47,7 +47,7 @@
   --color-accent-2-soft: var(--accent-2-soft);
   --color-line-strong: var(--line-strong);
   --font-sans: var(--font-inter), Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  --font-serif: var(--font-serif-title), "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-serif: var(--font-sans);
 }
 
 html {
@@ -350,4 +350,90 @@ details > summary::-webkit-details-marker {
 .desk [data-kpis] > div > p:last-child:not([data-kpi-value]) {
   font-size: 0.6875rem;
   margin-top: 0;
+}
+
+/* Essential portfolio shell */
+.al-header { border-bottom:1px solid var(--line); background:white; position:relative; z-index:10 }
+.al-bar,.al-split,.al-brand,.al-tabs,.al-summary,.al-summary>* { display:flex; align-items:center }
+.al-bar { max-width:1184px; padding:0 32px; margin:auto; gap:24px; min-height:76px }
+.al-brand { gap:8px; font-weight:750; font-size:24px; letter-spacing:-1px }
+.al-brand svg,.al-heading a,.al-overview footer a,.al-menu a[aria-current] {color:var(--accent)}
+.al-tabs { margin-right:auto; margin-left:4%; gap:clamp(16px,3vw,42px) }
+.al-tabs a,.al-menu summary,.al-menu a {font-size:14px; font-weight:500; color:var(--muted)}
+.al-tabs a {padding:27px 0 24px; border-bottom:3px solid transparent}
+.al-tabs a[aria-current],.al-tabs a:hover {color:var(--accent);border-color:var(--accent)}
+.al-paper {color:var(--accent);background:#edf7f0;border-radius:30px;font-size:12px;font-weight:600;padding:6px 12px}
+.al-menu {position:relative}
+.al-menu summary {list-style:none;cursor:pointer;padding:12px 0}
+.al-menu summary::-webkit-details-marker {display:none}
+.al-menu nav {position:absolute;right:0;width:190px;background:white;border:1px solid var(--line);padding:6px;border-radius:12px;box-shadow:0 8px 30px #11221b12}
+.al-menu a {display:block;padding:10px;border-radius:6px}
+.al-menu a:hover,.al-table tr:hover {background:#f2f8f5}
+.al-overview {width:min(960px,100% - 64px);margin:42px auto}
+.al-split,.al-summary>* {justify-content:space-between;gap:10px}
+.al-split h1 {font-size:18px;font-weight:550;letter-spacing:-.4px}
+.al-split time,.al-overview footer,.al-allocation p {font-size:12px;color:var(--muted)}
+.al-balance {font-size:clamp(40px,6vw,68px);letter-spacing:-.055em;line-height:1.22;font-weight:680;margin:6px 0}
+.al-change {font-weight:600;font-size:17px}
+.al-change>span:last-child {font-weight:400;color:var(--muted);font-size:14px;margin-left:5px}
+.al-chart,.al-allocation {margin:28px 0 22px;font-size:14px}
+.al-chart svg {max-height:295px}
+.al-allocation {background:#f6f9f7;border-radius:14px;padding:24px}
+.al-allocation b {font-weight:600;display:block;font-size:20px}
+.al-allocation span:last-child {text-align:right}
+.al-track {background:#acd6bf;height:10px;border-radius:8px;overflow:hidden;margin:14px 0}
+.al-track div {background:var(--accent);height:100%}
+.al-summary {border-block:1px solid var(--line);padding:18px 0;font-size:14px;color:var(--muted)}
+.al-summary>* {flex:1;padding:0 3%}
+.al-summary>*+* {border-left:1px solid var(--line)}
+.al-summary>*:first-child {padding-left:0}
+.al-summary>*:last-child {padding-right:0}
+.al-summary strong {font-weight:600}
+.al-summary strong:not([class]) {color:var(--ink)}
+.al-summary a:hover,.al-split a:hover {text-decoration:underline}
+.al-heading {margin:36px 0 16px;font-size:14px;font-weight:550}
+.al-heading h2 {font-size:23px;letter-spacing:-.7px;font-weight:650}
+.al-table {width:100%;border-collapse:separate;border-spacing:0;text-align:right;font-size:15px}
+.al-table tr {position:relative}
+.al-table th {background:#f5f6f6;color:var(--muted);font-size:13px;font-weight:500;padding:12px}
+.al-table th:first-child {border-radius:8px 0 0 8px}
+.al-table th:last-child {border-radius:0 8px 8px 0}
+.al-table td {border-bottom:1px solid var(--line);padding:16px 12px;font-weight:500}
+.al-table td:last-child {width:32px;color:var(--muted)}
+.al-table :is(td,th):first-child {text-align:left}
+.al-table a {font-weight:650}
+.al-table a:after {content:"";position:absolute;inset:0}
+.al-overview footer {margin-top:24px}
+@media(max-width:960px){
+ .al-bar {flex-wrap:wrap;gap:0 16px;padding:10px 20px 0}
+ .al-tabs {order:4;width:100%;justify-content:space-between;margin:0;gap:6px}
+ .al-tabs a {padding:12px 0}
+ .al-paper {margin-left:auto}
+ .al-summary>* {flex-direction:column;align-items:start;gap:4px}
+}
+@media(max-width:600px){
+ .al-bar {padding-inline:16px;gap:0 10px}
+ .al-brand {font-size:19px;gap:4px}
+ .al-brand svg {width:24px}
+ .al-paper {font-size:10px;padding:5px 7px}
+ .al-menu summary,.al-tabs a {font-size:13px}
+ .al-menu summary {max-width:80px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .al-overview {width:calc(100% - 32px);margin:26px auto}
+ .al-split time {font-size:10px}
+ .al-split h1 {font-size:15px}
+ .al-change {font-size:15px}
+ .al-summary {font-size:12px}
+ .al-summary>* {flex:auto}
+ .al-allocation {padding:14px;font-size:12px}
+ .al-allocation b {font-size:16px}
+ .al-heading {margin:26px 0 12px}
+ .al-heading h2 {font-size:19px}
+ .al-table :is(th,td) {padding:13px 5px;font-size:13px}
+ .al-table th {font-size:11px}
+ .al-table :is(th,td):last-child {display:none}
+}
+@media(max-width:370px){
+ .al-paper {display:none}
+ .al-menu {margin-left:auto}
+ .al-table :is(th,td):nth-child(2) {display:none}
 }

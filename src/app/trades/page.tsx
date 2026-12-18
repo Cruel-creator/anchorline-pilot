@@ -23,12 +23,12 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   // Links come from the already-loaded records (safe http and https only).
   const links = new Map(core.trades.map((t) => [t.id, safeHttpUrl(t.url)]));
   return (
-    <PageShell dataView="trades" title="Trades" lede="Every trade, newest first. Each row opens its full trace." asOf={core.asOf} now={core.now}>
-      <ComplianceScoreboard board={core.board} compact />
+    <PageShell dataView="trades" title="Holdings" lede="Open and closed trades, newest first. Select a symbol to see the original news and decision." asOf={core.asOf} now={core.now}>
       <Card className="mt-4" title="All trades" aside={`${rows.length} shown of ${all.length}`}>
         <BlotterFilters base="/trades" q={query} rows={all} />
         <TradeListTable rows={rows} links={links} emptyText={all.length > 0 ? "No trade matches these filters." : undefined} />
       </Card>
+      <div className="mt-6"><ComplianceScoreboard board={core.board} compact /></div>
     </PageShell>
   );
 }
