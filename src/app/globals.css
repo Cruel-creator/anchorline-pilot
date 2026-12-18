@@ -535,7 +535,14 @@ details > summary::-webkit-details-marker {
 .stocks :is(td,th):first-child {text-align:left}
 .stocks tr {position:relative}
 .stocks a {font-weight:650;color:var(--accent)}
-.stocks a:after {position:absolute;inset:0;content:""}
+.stocks a {display:inline-flex;align-items:center;gap:6px;padding:9px 6px;margin:-6px}
+.stocks a:hover {text-decoration:underline}
+.trade-story {padding:0 0 24px;margin-bottom:24px;border-bottom:1px solid var(--line)}
+.trade-story h2 {font-size:19px;font-weight:650;letter-spacing:-.035em}
+.trade-story .story-byline {font-size:12px;color:var(--muted);margin:4px 0 15px}
+.trade-story h3 {font-size:clamp(21px,3vw,27px);letter-spacing:-.035em;font-weight:600;line-height:1.25;text-wrap:balance}
+.trade-story .story-image {width:100%;height:auto;max-height:360px;object-fit:contain;background:#f6f7f6;border-radius:8px;margin:0 0 18px}
+.trade-story>a {display:inline-block;margin-top:15px;font-size:14px;font-weight:600}
 .stocks tbody tr:is(:hover,:focus-within) {background:#f2f8f5}
 .stocks small {display:block;color:var(--muted);font-size:11px;margin-top:3px}
 .trade-price {border-block:1px solid var(--line);padding:20px 0;margin-bottom:30px;font-variant-numeric:tabular-nums}

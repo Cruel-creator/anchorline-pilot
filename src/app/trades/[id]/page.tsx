@@ -1,3 +1,4 @@
+import { TradePhoto } from "@/components/dash/TradePhoto";
 import { Suspense } from "react";
 import { TradePrice } from "@/components/dash/TradePrice";
 import type { Metadata } from "next";
@@ -40,7 +41,7 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
         </Link>
       </p>
       <Suspense fallback={<p>Loading share prices…</p>}><TradePrice view={view}/></Suspense>
-      <TradeTraceView view={view} />
+      <TradeTraceView view={view} photo={<Suspense fallback={null}><TradePhoto tradeId={id}/></Suspense>} />
     </PageShell>
   );
 }

@@ -14,7 +14,7 @@ function Chip({ c, compact }: { c: ExitChip; compact: boolean }) {
       className={`rounded-md border px-2.5 py-1.5 text-xs ${c.overdue ? "border-neg bg-neg-soft text-neg" : "border-line bg-white text-ink"}`}
     >
       <p className="flex items-center justify-between gap-3">
-        <Link href={`/trades/${c.tradeId}`} className="font-semibold underline-offset-2 hover:underline">
+        <Link prefetch={false} href={`/trades/${c.tradeId}`} className="font-semibold underline-offset-2 hover:underline">
           {c.symbol}
         </Link>
         <span className={c.overdue ? "font-semibold" : "text-muted"}>
