@@ -59,10 +59,10 @@ export async function TradePrice({ view }: { view: TraceView }) {
         </g>)}
         <path d={path} fill="none" stroke="#24445a" strokeWidth="2" strokeLinejoin="round"/>
         {bars.map(p=><circle key={p.time} cx={x(p)} cy={y(p.price)} r="1.6" fill="#24445a">
-          <title>{shortEt(new Date(p.time))} · {formatUsd(p.price)}</title>
+          <title>{shortEt(new Date(p.time))+" · "+formatUsd(p.price)}</title>
         </circle>)}
         {marks.map((m,i)=><g key={i} transform={`translate(${x(m)},${y(m.price)})`}>
-          <title>{m.side} {m.kind} · {formatUsd(m.price)} · {shortEt(new Date(m.time))}</title>
+          <title>{m.side+" "+m.kind+" · "+formatUsd(m.price)+" · "+shortEt(new Date(m.time))}</title>
           <circle r="11" fill={m.side==="buy"?"#006041":"#a64a16"} stroke="white" strokeWidth="2"/>
           <text y="4" textAnchor="middle" fontSize="12" fontWeight="700" fill="white">{m.side==="buy"?"B":"S"}</text>
         </g>)}
