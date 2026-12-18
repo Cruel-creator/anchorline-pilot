@@ -41,7 +41,7 @@ export default async function TradePage({ params }: { params: Promise<{ id: stri
         </Link>
       </p>
       <Suspense fallback={<p>Loading share prices…</p>}><TradePrice view={view}/></Suspense>
-      <TradeTraceView view={view} photo={<Suspense fallback={null}><TradePhoto tradeId={id}/></Suspense>} />
+      <TradeTraceView view={view} photo={<Suspense fallback={null}><TradePhoto url={view.news.url}/></Suspense>} />
     </PageShell>
   );
 }
