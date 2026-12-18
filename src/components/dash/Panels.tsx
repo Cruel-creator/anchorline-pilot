@@ -34,10 +34,10 @@ export function FunnelStrip({ f }: { f: FunnelData }) {
     ["Filtered out", f.filtered, "Dropped before the AI saw them (duplicates, wrong type, no ticker)."],
     ["Judged", f.judged, "Items the AI read and scored."],
     ["BUY", f.buy, "Items where the AI said BUY."],
-    ["Traded", f.traded, "Trades opened today."],
+    ["Entries", f.traded, "Trade records created today excluding failed entries. Pending entries may be included."],
   ];
   return (
-    <ol role="list" data-funnel className="grid grid-cols-5 gap-1.5 text-center">
+    <ol role="list" data-funnel className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 text-center">
       {steps.map(([label, n, tip]) => (
         <li key={label} className="rounded-md bg-zinc-50 px-1 py-2">
           <p className="text-xl font-semibold leading-none">{n}</p>

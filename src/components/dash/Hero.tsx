@@ -120,7 +120,7 @@ function ChartSvg({
 
 /** Full-width equity line. Two viewBoxes (compact under 640px, wide above) keep the type readable at 375px. */
 export function HeroChart({ points, baseline, label, comparison, note }: { points: readonly SeriesPoint[]; baseline: number; label: string; comparison?: readonly SeriesPoint[]; note?: ReactNode }) {
-  if (points.length < 2) return <p className="py-10 text-center text-sm text-muted">Not enough history to draw a line yet.</p>;
+  if (points.length < 2) return <p className="py-10 text-center text-sm text-muted">Waiting for two dated portfolio values. The starting balance is only a reference.</p>;
   return (
     <figure data-hero-chart className="m-0">
       <ChartSvg points={points} baseline={baseline} comparison={comparison} label={label} w={420} h={260} font={12} hidden={false} className="sm:hidden" />
@@ -133,7 +133,7 @@ export function HeroChart({ points, baseline, label, comparison, note }: { point
 export function RangeChips({ base, range }: { base: string; range: RangeKey }) {
   return (
     <nav aria-label="Chart range" data-range-chips className="flex gap-0.5 sm:gap-1">
-      {RANGES.map((r) => (
+      {RANGES.filter(r => r.key === "1w" || r.key === "all" || r.key === range).map((r) => (
         <Link
           key={r.key}
           href={r.key === "all" ? base : `${base}?range=${r.key}`}

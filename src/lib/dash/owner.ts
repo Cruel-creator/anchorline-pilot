@@ -21,7 +21,7 @@ export function ownerStatusSentence(i: StatusInput): string {
     if (pct.isZero()) parts.push("Portfolio flat this week.");
     else parts.push(`Portfolio ${pct.gt(0) ? "up" : "down"} ${pct.abs().toFixed(1)}% this week.`);
   } else {
-    parts.push("Account figures are unavailable right now.");
+    parts.push(i.accountOk ? "Weekly comparison unavailable." : "Account figures are unavailable right now.");
   }
   if (i.openCount !== null) parts.push(`${i.openCount} ${i.openCount === 1 ? "position" : "positions"} open.`);
   if (i.scoreboard.overall === "pass") parts.push("All safety rules green.");

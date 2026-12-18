@@ -12,7 +12,8 @@ import { etDayStart, shortEt, usd0 } from "@/lib/dash/fmt";
 import { recentActivity } from "@/lib/dash/activity";
 import { botDoingNow, ownerStatusSentence } from "@/lib/dash/owner";
 import { filterSeries, parseRange } from "@/lib/dash/range";
-import { COMPLETED_TARGET, type ScoreStatus } from "@/lib/public/scoreboard";
+import { PilotProgress } from "@/components/dash/PilotProgress";
+import { type ScoreStatus } from "@/lib/public/scoreboard";
 import { STARTING_NAV } from "@/lib/reports/facts";
 
 // Owner (Mr Anand): the five-second view. Read-only, server-rendered, no client code.
@@ -54,9 +55,10 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
           value={returns.nav ? usd0(returns.nav) : "—"}
           pnl={returns.pnlVsStart}
           pct={returns.returnFraction}
-          foot={`Started at ${usd0(STARTING_NAV)}. ${stats.n} of ${COMPLETED_TARGET} trades done${stats.n ? `, ${stats.wins} won, ${stats.n - stats.wins} not` : ""}.`}
+          foot={`Started at ${usd0(STARTING_NAV)}. ${stats.wins} profitable out of ${stats.n} completed pilot trades.`}
         />
       </div>
+      <PilotProgress completed={stats.n} open={core.open.length} today={core.todayEt} />
       {core.account === null ? (
         <div className="mt-4">
           <Unavailable />
