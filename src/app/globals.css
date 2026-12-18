@@ -604,3 +604,91 @@ body:has(.stock-embed)>.al-header {display:none}
  .panel-summary {gap:7px;font-size:13px}
  .stock-tools input {flex-basis:100%;max-width:none}
 }
+
+.folio {width:min(1180px,93%);margin:28px auto 64px;color:var(--ink);font-variant-numeric:tabular-nums}
+.folio-heading,.folio-head,.folio-strip,.folio-strip>* {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.folio-heading {margin-bottom:20px;flex-wrap:wrap}
+.folio h1 {font-size:32px;font-weight:650;letter-spacing:-.05em}
+.folio h2 {font-size:19px;font-weight:625;letter-spacing:-.035em}
+.folio-heading span,.folio small {font-size:12px;color:var(--muted)}
+.folio-grid,.folio-bottom {display:grid;grid-template-columns:1.32fr 1fr;gap:24px}
+.folio-grid>section {border-radius:18px;min-width:0}
+.folio-balance {background:#082f2a;color:white;position:relative;isolation:isolate;overflow:hidden;padding:34px 36px;display:flex;flex-direction:column;justify-content:center}
+.folio-waves {position:absolute;inset:0;width:100%;height:100%;z-index:-1;stroke:#80c399;stroke-opacity:.32;fill:none;stroke-width:.85;pointer-events:none}
+.folio-balance>div {font-size:15px;color:#deeee5}
+.folio-balance>div span {font-size:10px;letter-spacing:.1em;margin-left:6px;color:#bbd8c7}
+.folio-balance>strong {font-size:clamp(40px,4.8vw,65px);letter-spacing:-.065em;font-weight:550;line-height:1.22;margin:6px 0 10px}
+.folio-balance p {font-size:13px;color:#c4d5cc}
+.folio-balance b {display:inline-block;color:#c6f5a3;font-weight:550;margin-right:5px;font-size:16px}
+.folio-balance b.loss {color:#ffbaa1}
+.folio-balance dl {display:flex;gap:10%;margin-top:auto;padding-top:38px}
+.folio-balance dt {font-size:12px;color:#c6dbd3}
+.folio-balance dd {font-size:21px;font-weight:550;letter-spacing:-.03em;margin-top:3px}
+.folio-allocation {background:#f6f7f3;padding:22px 26px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.folio-switch {display:flex;background:#e9ede7;border-radius:9px;padding:3px}
+.folio button,.folio summary {cursor:pointer}
+.folio-switch button {font-size:12px;color:#41534c;font-weight:550;padding:6px 12px;border-radius:6px}
+.folio-switch button[aria-pressed=true] {background:white;box-shadow:0 1px 3px #10271b20;color:#084d39}
+.folio-split {display:grid;grid-template-columns:44% minmax(0,1fr);align-items:center;gap:5%}
+.folio-ring {position:relative;max-width:198px;width:100%;margin:auto}
+.folio-ring svg {width:100%;display:block;transform:rotate(-90deg)}
+.folio-ring circle {cursor:pointer;transition:stroke-width .2s,opacity .2s}
+.folio-ring>div {position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
+.folio-ring strong {font-size:clamp(20px,2vw,30px);font-weight:600;letter-spacing:-.045em}
+.folio-ring span {font-size:12px;color:var(--muted)}
+.folio-key button,.folio-drivers button:not(.folio-link) {width:100%;display:flex;align-items:center;gap:9px;padding:6px;border-radius:5px;font-size:13px;text-align:left;overflow-wrap:anywhere}
+.folio-key i {background:var(--accent);width:9px;height:9px;border-radius:50%;flex:none}
+.folio-key b {margin-left:auto;white-space:nowrap;font-weight:600}
+.folio-key button:hover,.folio-key [aria-pressed=true],.folio-drivers button:hover,.folio-drivers [aria-pressed=true] {background:#e1ebe3}
+.folio-strip {margin:24px 0 32px;padding:17px 0;border-block:1px solid var(--line)}
+.folio-strip>* {flex:1;padding:0 3%;font-size:14px;color:var(--muted)}
+.folio-strip>*+* {border-left:1px solid var(--line)}
+.folio-strip b {color:var(--ink);font-weight:600}
+.folio-strip a:hover,.folio-link:hover {text-decoration:underline}
+.folio-bottom {grid-template-columns:minmax(0,2.4fr) minmax(275px,1fr);gap:34px}
+.folio-bottom .folio-head {margin-bottom:15px}
+.folio-bottom .stocks :is(th,td) {padding-inline:6px}
+.folio-bottom .stocks td {font-size:13px}
+.folio .folio-link,.folio-clear {color:var(--accent);font-size:13px;font-weight:550;display:inline-block;margin-top:16px}
+.folio-clear {margin:0 0 12px}
+.folio-drivers {border-left:1px solid var(--line);padding-left:24px}
+.folio-drivers .folio-head {margin-bottom:3px}
+.folio-drivers small {display:block;margin-bottom:16px}
+.folio-drivers button:not(.folio-link) {padding:10px 4px}
+.folio-drivers button b {width:45px;font-weight:550}
+.folio-drivers button strong {font-weight:550;width:70px;text-align:right}
+.folio-drivers button span {flex:1;position:relative;height:14px}
+.folio-drivers button span:before {content:"";position:absolute;left:50%;height:24px;top:-5px;border-left:1px solid #b4c1b7}
+.folio-drivers button i {position:absolute;top:3px;height:8px;border-radius:2px}
+.folio-history {margin:-12px 0 28px;font-size:14px;color:var(--accent)}
+.folio-history summary {font-weight:600}
+@media(max-width:1090px){
+ .folio-bottom {grid-template-columns:100%}
+ .folio-drivers {border:0;padding:0}
+ .folio-grid {grid-template-columns:1fr 1fr;gap:14px}
+ .folio-balance,.folio-allocation {padding:22px}
+}
+@media(max-width:840px){
+ .folio-grid {grid-template-columns:100%}
+ .folio-balance>strong {font-size:clamp(36px,10vw,54px)}
+ .folio-strip>* {flex-direction:column;align-items:start;gap:5px;padding:0 1.5%;font-size:12px}
+ .folio-strip {margin:16px 0 22px}
+ .folio {margin-top:18px}
+ .folio h1 {font-size:26px}
+ .folio-heading {margin-bottom:14px}
+ .folio-balance dd {font-size:17px}
+ .folio-balance dl {padding-top:26px}
+ .folio-allocation {padding:16px}
+ .folio-key button {font-size:12px;padding:5px 0;gap:6px}
+ .folio-switch button {padding:6px 9px}
+ .folio-ring span {font-size:10px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .folio-waves {animation:folio-arrive .8s ease-out}
+ @keyframes folio-arrive {from{transform:translateY(12px);opacity:0}to{transform:translateY(0);opacity:1}}
+}
+
+.folio-waves {mask-image:linear-gradient(90deg,transparent 0%,#0003 42%,black 76%)}
+#folio-positions {scroll-margin-top:18px}
+.folio-key button[aria-pressed=true],.folio-drivers button[aria-pressed=true] {box-shadow:inset 3px 0 var(--accent)}
+@media(max-width:840px){.folio-key button {padding-left:5px}}
