@@ -15,7 +15,7 @@ export default async function ActivityPage() {
   return <PageShell dataView="activity" title="Activity" lede="Latest purchases and sales in New York time. Select a trade to see its source." asOf={core.asOf} now={core.now} width="hero">
     <ul className="divide-y divide-line border-y border-line">
       {events.map(e => <li key={e.tradeId + e.kind}>
-        <Link href={`/trades/${e.tradeId}`} className="flex flex-wrap items-center gap-3 py-4 text-sm hover:bg-accent-soft">
+        <Link prefetch={false} href={`/trades/${e.tradeId}`} className="flex flex-wrap items-center gap-3 py-4 text-sm hover:bg-accent-soft">
           <span className="w-14 text-muted">{e.kind === "bought" ? "Bought" : "Sold"}</span>
           <strong>{e.symbol}</strong>
           {e.pnlPct && <PctPnl v={e.pnlPct}/>}

@@ -85,7 +85,7 @@ export function PositionsTable({ rows, sortCtx }: { rows: readonly PositionView[
           {rows.map((p) => (
             <tr key={p.tradeId} data-position={p.symbol}>
               <td className="font-semibold">
-                <Link href={`/trades/${p.tradeId}`} className="text-accent underline-offset-2 hover:underline">
+                <Link prefetch={false} href={`/trades/${p.tradeId}`} className="text-accent underline-offset-2 hover:underline">
                   {p.symbol}
                 </Link>
                 <span data-row-gain className="ml-2 text-xs font-medium">
@@ -263,7 +263,7 @@ export function TradeBlotter({ rows, emptyText, sortCtx }: { rows: readonly Blot
                   <p className="mt-1">
                     <ExtLink href={href}>Source article</ExtLink>
                     {" · "}
-                    <Link href={`/trades/${t.id}`} className="text-accent underline underline-offset-2">
+                    <Link prefetch={false} href={`/trades/${t.id}`} className="text-accent underline underline-offset-2">
                       Full trace (orders, gates, risk profile, stop history)
                     </Link>
                   </p>

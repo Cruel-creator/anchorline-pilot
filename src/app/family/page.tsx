@@ -86,7 +86,7 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
                 {l.headline ? <p className="mt-0.5 text-sm text-muted">{l.headline}</p> : null}
                 <p className="mt-0.5 text-sm">{l.words}</p>
                 <p className="mt-1 text-xs">
-                  <Link href={`/trades/${l.tradeId}`} className="text-accent underline underline-offset-2">
+                  <Link prefetch={false} href={`/trades/${l.tradeId}`} className="text-accent underline underline-offset-2">
                     See exactly why
                   </Link>
                 </p>

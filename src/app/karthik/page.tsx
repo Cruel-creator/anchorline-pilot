@@ -1,4 +1,3 @@
-import { PilotProgress } from "@/components/dash/PilotProgress";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db/client";
@@ -105,7 +104,6 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
     <PageShell dataView="karthik" title="Desk view" lede="Positions, trades, risk and cost for the paper book." asOf={core.asOf} now={core.now}>
       <div className="desk" data-desk>
       <AlertsBanner alerts={alerts} />
-      <PilotProgress completed={stats.n} open={core.open.length} today={core.todayEt} />
       {core.account === null ? (
         <div className="mt-3">
           <Unavailable />
@@ -150,7 +148,7 @@ export default async function KarthikPage({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="mt-4">
-        <ComplianceScoreboard board={core.board} compact />
+        <ComplianceScoreboard board={core.board} cash={core.account?.cash} compact />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-12">

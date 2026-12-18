@@ -38,7 +38,7 @@ function Highlighted({ text, quote }: { text: string; quote: string | null }) {
   );
 }
 
-export function TradeTraceView({ view }: { view: TraceView }) {
+export function TradeTraceView({ view, photo }: { view: TraceView; photo?: ReactNode }) {
   const { trade, news, judgement, signal, gates, rule, orders } = view;
   const closed = trade.statusKey === "closed";
   const quote = judgement?.evidenceQuote ?? null;
@@ -58,22 +58,11 @@ export function TradeTraceView({ view }: { view: TraceView }) {
         {trade.breach ? <Pill tone="bad">Late-exit flag</Pill> : null}
       </header>
 
-      <section className="mb-6 rounded-lg border border-line bg-card p-4" data-section="why">
-        <h2 className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">Investment rationale</h2>
-        <p className="mt-1 text-base leading-snug">{trade.rationale || "No written reason is stored for this trade."}</p>
-      </section>
-
-      <ol role="list" className="border-l border-line ml-2.5 pl-0" data-timeline>
-        <Step n={1} title="The news" tip="The one article that triggered this trade." tone="ok">
-          <div className="rounded-lg border border-line bg-card p-3" data-section="news">
-            <p className="text-base font-semibold leading-snug">
-              <ExtLink href={news.url}>{news.headline}</ExtLink>
-              {news.url ? null : <span className="ml-2 text-xs font-normal text-neg">(no usable link stored)</span>}
-            </p>
-            <p className="mt-1 text-xs text-muted">
-              {news.source ?? "Unknown source"}
-              {news.author ? ` · ${news.author}` : ""} · published {when(news.publishedAt)}
-            </p>
+      <section data-section="news" className="trade-story" aria-labelledby="story-heading">
+        <h2 id="story-heading">News behind the trade</h2>
+        <p className="story-byline">{news.source ?? "Unknown source"}{news.author ? " · "+news.author : ""} · {when(news.publishedAt)}</p>
+        {photo}
+        <h3>{news.headline}</h3>
             {news.summary ? (
               <p className="mt-2 text-sm text-muted">
                 <Highlighted text={news.summary} quote={quote} />
@@ -88,10 +77,16 @@ export function TradeTraceView({ view }: { view: TraceView }) {
                 {news.snapshotTruncated ? <p className="mt-1 text-xs text-faint">Excerpt cut to the first 3,000 characters.</p> : null}
               </details>
             ) : null}
-          </div>
-        </Step>
 
-        <Step n={2} title="AI judgement" tip="What the AI decided after reading the article, and the exact words it relied on." tone={judgement?.decision === "BUY" ? "ok" : "neutral"}>
+        {news.url ? <ExtLink href={news.url}>Read original article ↗</ExtLink> : <p>Source link unavailable</p>}
+      </section>
+      <section className="mb-6 rounded-lg border border-line bg-card p-4" data-section="why">
+        <h2 className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">Investment rationale</h2>
+        <p className="mt-1 text-base leading-snug">{trade.rationale || "No written reason is stored for this trade."}</p>
+      </section>
+
+      <ol role="list" className="border-l border-line ml-2.5 pl-0" data-timeline>
+        <Step n={1} title="AI judgement" tip="What the AI decided after reading the article, and the exact words it relied on." tone={judgement?.decision === "BUY" ? "ok" : "neutral"}>
           {judgement ? (
             <div data-section="judgement">
               <p className="flex flex-wrap items-center gap-2">
@@ -115,7 +110,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
           )}
         </Step>
 
-        <Step n={3} title="Score" tip="The AI's conviction multiplied by how much the bot trusts this kind of source. The trade needs a score at or above the threshold.">
+        <Step n={2} title="Score" tip="The AI's conviction multiplied by how much the bot trusts this kind of source. The trade needs a score at or above the threshold.">
           {signal ? (
             <div data-section="score">
               <p>
@@ -135,7 +130,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
           )}
         </Step>
 
-        <Step n={4} title="Safety gates" tip="Checks run in code before any order. Every one must pass for the order to be placed." tone={failedGates > 0 ? "bad" : "ok"}>
+        <Step n={3} title="Safety gates" tip="Checks run in code before any order. Every one must pass for the order to be placed." tone={failedGates > 0 ? "bad" : "ok"}>
           {gates.length === 0 ? (
             <p className="text-muted">No gate results recorded for this trade.</p>
           ) : (
@@ -171,7 +166,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
           )}
         </Step>
 
-        <Step n={5} title="Rule version in force" tip="The tunable settings that applied when the trade was made. Hard safety limits are not configurable.">
+        <Step n={4} title="Rule version in force" tip="The tunable settings that applied when the trade was made. Hard safety limits are not configurable.">
           {rule ? (
             <div data-section="rule">
               <p>
@@ -196,7 +191,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
           )}
         </Step>
 
-        <Step n={6} title="Orders and fills" tip="What was sent to the paper broker and what actually executed.">
+        <Step n={5} title="Orders and fills" tip="What was sent to the paper broker and what actually executed.">
           {orders.length === 0 ? (
             <p className="text-muted">No order has been placed for this trade.</p>
           ) : (
@@ -246,7 +241,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
           )}
         </Step>
 
-        <Step n={7} title="Exit and result" tip="Every position is sold within three trading days." tone={trade.breach ? "bad" : closed ? "ok" : "neutral"}>
+        <Step n={6} title="Exit and result" tip="Every position is sold within three trading days." tone={trade.breach ? "bad" : closed ? "ok" : "neutral"}>
           <div data-section="outcome" className="space-y-1">
             <p>
               {trade.qty ? `${formatQty(trade.qty)} shares` : "Quantity not recorded"}
@@ -274,7 +269,7 @@ export function TradeTraceView({ view }: { view: TraceView }) {
           </div>
         </Step>
 
-        <Step n={8} title="Risk profile and stop history" tip="The volatility-based stop and target set for this trade, and each time the stop moved.">
+        <Step n={7} title="Risk profile and stop history" tip="The volatility-based stop and target set for this trade, and each time the stop moved.">
           <div data-section="risk">
             {view.riskProfile.length === 0 ? (
               <p className="text-muted">No risk profile recorded for this trade: —</p>

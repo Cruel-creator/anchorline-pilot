@@ -3,11 +3,11 @@ import { getDb } from "@/db/client";
 import { BlotterFilters } from "@/components/dash/Blotters";
 import { ComplianceScoreboard } from "@/components/dash/ComplianceScoreboard";
 import { DbDown } from "@/components/dash/DbDown";
-import { TradeListTable } from "@/components/dash/TradeListTable";
+import { StockTable } from "@/components/dash/StockTable";
 import { Card, PageShell } from "@/components/dash/ui";
 import { filterTrades, parseBlotterQuery } from "@/lib/dash/blotter";
 import { loadCore } from "@/lib/dash/core";
-import { safeHttpUrl } from "@/lib/public/format";
+import { Empty } from "@/components/dash/ui";
 import { loadTradeList } from "@/lib/public/trades";
 
 // Public trade list with filters and the compliance scoreboard. Read-only; filters are plain links.
@@ -18,17 +18,26 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   const query = parseBlotterQuery(await searchParams);
   const core = await loadCore();
   if (!core) return <DbDown title="Trades" />;
-  const all = await loadTradeList({ db: getDb() }).catch(() => []);
+  const all = await loadTradeList({ db: getDb() }).catch(() => null);
+  if (!all) return <DbDown title="Holdings" />
   const rows = filterTrades(all, query);
-  // Links come from the already-loaded records (safe http and https only).
-  const links = new Map(core.trades.map((t) => [t.id, safeHttpUrl(t.url)]));
+  const positions = new Map(core.positions.map(p => [p.tradeId,p]));
+  const exits = new Map(core.trades.map(t => [t.id,t.avgExit]));
   return (
-    <PageShell dataView="trades" title="Holdings" lede="Open and closed trades, newest first. Select a symbol to see the original news and decision." asOf={core.asOf} now={core.now}>
-      <Card className="mt-4" title="All trades" aside={`${rows.length} shown of ${all.length}`}>
+    <PageShell dataView="trades" title="Holdings" lede="Open and closed trades, newest first. Select a stock for its price chart, fills and news. Qty shows remaining shares for open trades and shares bought for closed trades." asOf={core.asOf} now={core.now}>
+      <Card className="mt-4" title="Trades">
         <BlotterFilters base="/trades" q={query} rows={all} />
-        <TradeListTable rows={rows} links={links} emptyText={all.length > 0 ? "No trade matches these filters." : undefined} />
+        {rows.length ? <StockTable rows={rows.map(r => {
+          const p = positions.get(r.tradeId);
+          const closed = r.status === "closed";
+          return {
+            headline:r.headline, id:r.tradeId, symbol:r.symbol, state:r.statusLabel, closed, qty:p?.qty ?? r.qty,
+            entry:r.avgEntry, price:closed ? exits.get(r.tradeId) ?? null : p?.last ?? null,
+            pnl:closed ? r.realizedPnl : p?.pnl ?? null, pct:closed ? r.realizedPnlPct : p?.pnlPct ?? null,
+          };
+        })}/> : <Empty>{all.length ? "No trades match the filters." : "No trades to display."}</Empty>}
       </Card>
-      <div className="mt-6"><ComplianceScoreboard board={core.board} compact /></div>
+      <div className="mt-6"><ComplianceScoreboard board={core.board} cash={core.account?.cash} compact /></div>
     </PageShell>
   );
 }

@@ -13,8 +13,8 @@ export default async function CompliancePage() {
   const core = await loadCore();
   if (!core) return <DbDown title="Compliance" />;
   return (
-    <PageShell dataView="compliance" title="Compliance scoreboard" lede="The rules the bot can never break, checked against live data." asOf={core.asOf} now={core.now}>
-      <ComplianceScoreboard board={core.board} />
+    <PageShell dataView="compliance" title="Compliance" lede="The rules the bot can never break, checked against live data." asOf={core.asOf} now={core.now}>
+      <ComplianceScoreboard board={core.board} cash={core.account?.cash} />
       <Card className="mt-4" title="What these rules mean">
         <ul role="list" className="space-y-2 text-sm text-muted">
           <li>
