@@ -7,6 +7,7 @@ import { buildDailyModel } from "./writing/dailyEmail";
 export async function dailyReportPdf(facts: ReportFacts, baseUrl: string): Promise<Uint8Array> {
   const model = buildDailyModel(facts, { baseUrl });
   return renderReportPdf({
+    summary: facts,
     title: "Pre-open report",
     subtitle: formatSessionDate(facts.sessionDate),
     model: { ...model, greeting: undefined },

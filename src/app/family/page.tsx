@@ -48,16 +48,21 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
         )}
       </div>
 
-      {s.navShare === null ? null : (
+      {s.navShare === null || series.length<2 ? null : (
         <div className="mt-8">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h2 className="text-sm font-semibold text-ink">Your share over time</h2>
             <RangeChips base="/family" range={range} />
           </div>
-          <HeroChart points={series} baseline={Number(s.startShare)} label="Your family's share of the portfolio over time compared with its starting value" note={`Dashed line: your starting share. Your family holds ${s.numerator} of ${s.denominator} equal parts of the pool. A market benchmark (SPY) line is not shown: no benchmark prices are stored yet.`} />
+          <HeroChart points={series} baseline={Number(s.startShare)} label="Your family's share of the portfolio over time compared with its starting value" note="The dashed line marks your starting share." />
         </div>
       )}
 
+      <section className="family-parts">
+        <h2>Your part of the pool</h2>
+        <p>{s.numerator} of {s.denominator} equal shares</p>
+        <div aria-hidden="true" className="part-track"><i style={{width:(frac*100)+"%"}}/></div>
+      </section>
       <QuietCard className="mt-6" title="How your share works">
         <p className="text-sm leading-relaxed text-muted">
           The pilot trades one pool of $100,000, split into {s.denominator} equal parts. Your family holds {s.numerator} of them, so every gain or loss on the pool is shared in the same proportion. The bot buys a stock only when a specific news story justifies it, and sells every position within three trading days.

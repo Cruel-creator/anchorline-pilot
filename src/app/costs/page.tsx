@@ -55,6 +55,7 @@ export default async function CostsPage() {
         <BarChart bars={bars} label="Total daily AI and infrastructure cost in dollars" fmt={(n) => `$${n.toFixed(2)}`} />
       </Card>
 
+      <details className="more-data"><summary>Explore daily, weekly and per-trade costs</summary>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title="Per day">
           {costs.perDay.length === 0 ? (
@@ -162,6 +163,7 @@ export default async function CostsPage() {
           </div>
         )}
       </Card>
+      </details>
     </PageShell>
   );
 }

@@ -1,3 +1,5 @@
+import { formatUsd, formatPct, formatSignedUsd } from "@/lib/public/format";
+import type { ReportFacts } from "./facts";
 import { PDFDocument, PDFFont, PDFPage, PDFString, StandardFonts, rgb } from "pdf-lib";
 import { formatEtIst } from "@/lib/public/format";
 import { safeHref } from "@/lib/reports/render";
@@ -10,14 +12,15 @@ import type { EmailModel, Para } from "./writing/emailModel";
 
 const PAGE = { w: 595.28, h: 841.89 };
 const M = { l: 48, r: 48, t: 56, b: 64 };
-const TEAL = rgb(0.059, 0.463, 0.431);
+const TEAL = rgb(0.04, 0.31, 0.24);
 const INK = rgb(0.09, 0.09, 0.09);
 const MUTED = rgb(0.32, 0.32, 0.35);
 const RULE = rgb(0.83, 0.83, 0.85);
-const AMBER = rgb(0.85, 0.47, 0.02);
+const AMBER = rgb(0.57, 0.31, 0.03);
 
 export interface PdfInput {
   /** Header title, such as "Pre-open report". */
+  summary?: Pick<ReportFacts,"account"|"sold"|"truncated">;
   title: string;
   /** Header sub line, such as "Tue 3 Nov 2026". */
   subtitle: string;
@@ -214,6 +217,49 @@ export async function renderReportPdf(input: PdfInput): Promise<Uint8Array> {
   w.page.drawLine({ start: { x: M.l, y: w.y }, end: { x: PAGE.w - M.r, y: w.y }, thickness: 1, color: TEAL });
   w.y -= 12;
 
+  const snapshot=input.summary?.account;
+  if (snapshot) {
+    const top=w.y;
+    const width=PAGE.w-M.l-M.r;
+    const paper=rgb(1,1,1);
+    const light=rgb(.81,.91,.86);
+    const text=(s:string,x:number,y:number,size:number,face:PDFFont=font,color=paper)=>{
+      w.page.drawText(w.safe(s,face),{x,y:top-y,font:face,size,color});
+    };
+    w.page.drawRectangle({x:M.l,y:top-108,width,height:108,color:rgb(.04,.22,.19)});
+    text("PORTFOLIO VALUE    /    USD",M.l+16,23,8,bold,light);
+    text(formatUsd(snapshot.equity),M.l+16,56,25,bold);
+    text(formatSignedUsd(snapshot.pnlVsStart)+"  ("+formatPct(snapshot.returnPct)+") since start",M.l+16,84,10);
+    const ratio=Number(snapshot.cash)/Number(snapshot.equity);
+    const left=M.l+278;
+    if (ratio>=0 && ratio<=1) {
+      text("ALLOCATION",left,23,8,bold,light);
+      w.page.drawRectangle({x:left,y:top-52,width:200,height:9,color:rgb(.48,.71,.64)});
+      w.page.drawRectangle({x:left,y:top-52,width:200*(1-ratio),height:9,color:rgb(.81,.94,.63)});
+      text("Invested "+((1-ratio)*100).toFixed(1)+"%",left,72,10);
+      text("Cash "+(ratio*100).toFixed(1)+"%",left+116,72,10);
+    }
+    text(snapshot.openPositions+" open positions",left,91,9,font,light);
+    w.y-=126;
+    const sales=(input.summary?.sold ?? []).filter(t=>t.pnl!==null && Number.isFinite(Number(t.pnl)))
+      .sort((a,b)=>Math.abs(Number(b.pnl))-Math.abs(Number(a.pnl))).slice(0,5);
+    if (sales.length) {
+      text("LARGEST SALES BY ABSOLUTE PROFIT OR LOSS   /   USD",M.l,140,8,bold,TEAL);
+      const peak=Math.max(.01,...sales.map(t=>Math.abs(Number(t.pnl))));
+      const mid=M.l+235;
+      sales.forEach((s,i)=>{
+        const amount=Number(s.pnl);
+        const length=Math.abs(amount)/peak*156;
+        const y=161+i*17;
+        text(s.symbol.slice(0,10),M.l,y,10,bold,INK);
+        w.page.drawRectangle({x:mid-(amount<0?length:0),y:top-y+1,width:length,height:6,color:amount<0?rgb(.75,.31,.2):TEAL});
+        w.page.drawRectangle({x:mid,y:top-y-3,width:.6,height:15,color:RULE});
+        const label=formatSignedUsd(s.pnl!);
+        text(label,PAGE.w-M.r-bold.widthOfTextAtSize(label,10),y,10,bold,INK);
+      });
+      w.y-=42+17*sales.length;
+    }
+  }
   const m = input.model;
   if (m.lead) w.paragraph(m.lead, { size: 12, bold: true, gap: 8 });
   for (const s of m.sections) {

@@ -1,3 +1,4 @@
+import { ThemeToggle } from "./ViewControls";
 import Link from "next/link";
 import { NavLinks } from "./NavLinks";
 
@@ -11,6 +12,7 @@ export function TopBar() {
         </svg>Anchorline
       </Link>
       <NavLinks />
+      <ThemeToggle/>
     </div>
   </header>;
 }
