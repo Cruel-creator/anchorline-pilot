@@ -12,7 +12,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`h-full antialiased ${inter.variable}`}>
+    <html suppressHydrationWarning lang="en" className={`h-full antialiased ${inter.variable}`}>
+      <head><script dangerouslySetInnerHTML={{__html:`(function(){function restore(){try{['data-night','data-mask'].forEach(function(k){document.documentElement.setAttribute(k,localStorage.getItem(k)==='on'?'on':'off')})}catch{}}restore();window.addEventListener('storage',restore)})()`}}/></head>
       <body className="min-h-full flex flex-col">
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-1">
           Skip to content

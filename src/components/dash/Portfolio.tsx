@@ -1,5 +1,6 @@
 "use client";
 
+import { BalanceToggle } from "./ViewControls";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { dec, sumDec } from "@/lib/dash/num";
@@ -60,7 +61,7 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
         <svg className="folio-waves" viewBox="0 0 660 300" preserveAspectRatio="none" aria-hidden="true">
           {Array.from({length:37},(_,i)=><path key={i} d={`M 0 ${245+i*3} C 190 ${205+i*5} 290 ${330-i*5} 420 ${180+i*2} S 580 ${-60+i*8} 700 ${55+i*6}`}/>)}
         </svg>
-        <div>Portfolio value <span>USD</span></div>
+        <div>Portfolio value <span>USD</span><BalanceToggle/></div>
         <strong>{nav ? formatUsd(nav) : "—"}</strong>
         <p>{change && rate && <><b className={dec(change)?.lt(0)?"loss":""}>{formatSignedUsd(change)} · {formatPct(rate)}</b> since start</>}</p>
         <dl>
@@ -100,7 +101,6 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
       <span>Profitable <b>{closed.filter(t=>dec(t.pnl)?.gt(0)).length} of {closed.length}</b></span>
       <Link href="/compliance">Risk checks <b style={{color:risk==="pass"?"var(--accent)":"var(--warn)"}}>{risk==="pass"?"Passed":risk==="fail"?"Breach":"Unverified"} ↗</b></Link>
     </div>
-    {children}
     <div className="folio-bottom">
       <section id="folio-positions">
         <div className="folio-head"><h2>Holdings</h2><div className="folio-switch">
@@ -121,5 +121,6 @@ export function Portfolio({nav,change,rate,cash,timestamp,risk,open,closed,targe
         {drivers.length>8 && <button className="folio-link" onClick={()=>setExpanded(!expanded)}>{expanded?"Show less":"Show all "+drivers.length+" stocks"}</button>}
       </section>
     </div>
+    {children}
   </main>;
 }

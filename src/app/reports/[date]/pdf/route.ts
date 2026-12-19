@@ -37,5 +37,5 @@ export async function GET(request: Request, ctx: { params: Promise<{ date: strin
     return new Response("Report data is temporarily unavailable.", { status: 503, headers: { "cache-control": "no-store" } });
   }
   const bytes = await dailyReportPdf(facts, baseFor(request));
-  return pdfResponse({ bytes, date, etag: pdfEtag("pre_open", date, facts.generatedAt), request });
+  return pdfResponse({ bytes, date, etag: pdfEtag("pre_open-v2", date, facts.generatedAt), request });
 }

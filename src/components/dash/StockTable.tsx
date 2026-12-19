@@ -1,5 +1,6 @@
 "use client";
 
+import { StockMark, PriceLine } from "./StockMark";
 import { useState } from "react";
 import { StockPanel } from "./StockPanel";
 import { dec } from "@/lib/dash/num";
@@ -10,6 +11,7 @@ import { PctPnl, Pnl } from "./ui";
 
 export type StockRow = {
   id: string;
+  trend?: {date:string;value:number}[];
   headline?: string | null;
   symbol: string;
   state: string;
@@ -54,13 +56,13 @@ export function StockTable({ rows, openOnly = false, compact = false }: { rows: 
       {(order!=="recent" || search) && <button type="button" onClick={()=>{setOrder("recent");setSearch("");}}>Reset</button>}
     </div>}
     {compact ? <div className="simple-list">
-      <div className="simple-key"><span>Stock</span><span>{openOnly ? "Open return" : "Final return"}</span><span>Profit / loss</span></div>
+      <div className="simple-key"><span>Stock · Dec 7–18</span><span>{openOnly ? "Open return" : "Final return"}</span><span>Profit / loss</span></div>
       {visible.map(r=>{
         const value=Number(r.pct);
         return <div key={r.id} className="simple-row">
-          <Link prefetch={false} aria-haspopup="dialog" href={`/trades/${r.id}`} onClick={e=>{
+          <div className="stock-name"><Link prefetch={false} aria-haspopup="dialog" href={`/trades/${r.id}`} onClick={e=>{
             if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {e.preventDefault();select(r.id);}
-          }}>{r.symbol} ›</Link>
+          }}><StockMark symbol={r.symbol}/>{r.symbol} ›</Link><PriceLine points={r.trend}/></div>
           <div className="simple-return"><span aria-hidden="true"><i style={{
             width:Math.abs(value)/peak*50+"%", background:value<0?"#bc593e":"#1c7960",
             left:value<0?undefined:"50%", right:value<0?"50%":undefined
@@ -79,7 +81,7 @@ export function StockTable({ rows, openOnly = false, compact = false }: { rows: 
       </th>)}{openOnly && <th>Planned exit</th>}
     </tr></thead>
     <tbody>{visible.map(r => <tr key={r.id}>
-      <td><Link aria-haspopup="dialog" onClick={e=>{if (e.button===0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {e.preventDefault(); select(r.id);}}} prefetch={false} href={`/trades/${r.id}`}>{r.symbol} <span aria-hidden="true">›</span></Link>
+      <td><div className="stock-name"><Link aria-haspopup="dialog" onClick={e=>{if (e.button===0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {e.preventDefault(); select(r.id);}}} prefetch={false} href={`/trades/${r.id}`}><StockMark symbol={r.symbol}/>{r.symbol} <span aria-hidden="true">›</span></Link><PriceLine points={r.trend}/></div>
         <small>{r.state}</small></td>
       <td data-label="Qty">{r.qty ? formatQty(r.qty) : "—"}</td>
       <td data-label="Avg buy">{r.entry ? formatUsd(r.entry) : "—"}</td>

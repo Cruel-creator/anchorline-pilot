@@ -1,3 +1,4 @@
+import { prices } from "@/lib/dash/markets";
 import type { Metadata } from "next";
 import { getDb } from "@/db/client";
 import { BlotterFilters } from "@/components/dash/Blotters";
@@ -21,6 +22,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   const all = await loadTradeList({ db: getDb() }).catch(() => null);
   if (!all) return <DbDown title="Holdings" />
   const rows = filterTrades(all, query);
+  const trends=await prices(all.map(t=>t.symbol));
   const positions = new Map(core.positions.map(p => [p.tradeId,p]));
   const exits = new Map(core.trades.map(t => [t.id,t.avgExit]));
   return (
@@ -31,12 +33,12 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
           const p = positions.get(r.tradeId);
           const closed = r.status === "closed";
           return {
-            headline:r.headline, id:r.tradeId, symbol:r.symbol, state:r.statusLabel, closed, qty:p?.qty ?? r.qty,
+            trend:trends[r.symbol], headline:r.headline, id:r.tradeId, symbol:r.symbol, state:r.statusLabel, closed, qty:p?.qty ?? r.qty,
             entry:r.avgEntry, price:closed ? exits.get(r.tradeId) ?? null : p?.last ?? null,
             pnl:closed ? r.realizedPnl : p?.pnl ?? null, pct:closed ? r.realizedPnlPct : p?.pnlPct ?? null,
           };
         })}/> : <Empty>{all.length ? "No trades match the filters." : "No trades to display."}</Empty>}
-        <p className="mt-4 text-xs text-muted">Quantity shows shares remaining for open trades and shares bought for closed trades.</p>
+        <p className="mt-4 text-xs text-muted">Mini charts show available Dec 7–18 IEX closing prices. Quantity shows shares remaining for open trades and shares bought for closed trades.</p>
       </Card>
       <div className="mt-6"><ComplianceScoreboard board={core.board} cash={core.account?.cash} compact /></div>
     </PageShell>

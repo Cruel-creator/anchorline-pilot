@@ -766,3 +766,64 @@ body:has(.stock-embed)>.al-header {display:none}
  .activity-day a {gap:8px;font-size:13px}
  .activity-day [data-event] {width:auto}
 }
+
+.theme-toggle,.mask-toggle,.stock-name,.stock-name a,.stock-mark {display:inline-flex;align-items:center;gap:8px}
+.theme-toggle {border:1px solid var(--line);border-radius:50%;width:34px;height:34px;justify-content:center;cursor:pointer}
+.mask-toggle {float:right;color:#d8eee4;font-size:12px;line-height:22px}
+.mask-toggle:hover {text-decoration:underline}
+.stock-name {gap:12px}
+.stock-mark {width:28px;height:28px;flex:none;justify-content:center;background:#eef2ef;border-radius:8px;color:#225c48;font:600 10px/1 system-ui;letter-spacing:.02em}
+.stock-mark img {width:24px;height:24px;border-radius:6px;object-fit:contain;background:white}
+.stock-line {width:70px;flex:none;color:#547e70;max-height:28px}
+.simple-list>div {grid-template-columns:minmax(185px,1.4fr) 2fr 1fr}
+.bench,.bench-note {margin-top:32px;padding:24px 0;border-top:1px solid var(--line)}
+.bench svg {width:100%;max-height:240px;margin:14px auto}
+.bench-key,.bench details>div {display:flex;gap:15px;flex-wrap:wrap;font-size:13px;padding:8px 0}
+.bench-key b:first-child {color:var(--accent)}
+.bench-key b:last-child {color:#995725}
+.bench summary {margin-top:10px;color:var(--accent);font-size:13px}
+.bench details>div {border-bottom:1px solid var(--line);justify-content:space-between}
+.bench-note {font-size:12px;color:var(--muted)}
+html[data-mask=on] .folio :is(.folio-balance>strong,.folio-balance p b,.folio-balance dd,.folio-ring span,.simple-row>span:last-child,.folio-drivers .folio-head>b,.folio-drivers button strong) {
+  color:transparent!important;background:currentColor;position:relative;user-select:none;display:inline-block
+}
+html[data-mask=on] .folio .simple-row>span:last-child * {visibility:hidden}
+html[data-mask=on] .folio :is(.folio-balance>strong,.folio-balance p b,.folio-balance dd,.folio-ring span,.simple-row>span:last-child,.folio-drivers .folio-head>b,.folio-drivers button strong)::before {
+  content:"••••";position:absolute;color:var(--ink);inset:0;letter-spacing:.05em
+}
+html[data-mask=on] .folio .folio-balance :is(strong,b,dd)::before {color:#def5e8}
+html[data-mask=on] .folio-history {display:none}
+html[data-night=on] {
+  color-scheme:dark;--bg:#0d1516;--card:#142122;--ink:#e7eeeb;--muted:#b2c4c1;--faint:#a0b2af;
+  --line:#2b3939;--line-strong:#455959;--accent:#88d7b6;--accent-soft:#203c33;--pos:#90d9ad;--neg:#ff9d89;--warn:#efbd76;
+  --pos-soft:#143b2b;--neg-soft:#47271f;--warn-soft:#45371d
+}
+html[data-night=on] :is(body,.al-header,.al-menu nav,.stock-panel,.stock-tools input,.stock-tools select,.panel-controls button,.bg-white,.bg-zinc-50,.bg-zinc-100,.dtable td,.dtable th,.stocks th,.hero-wash,.risk-review aside,.report-sales,.report-visual,.ops-totals,.family-parts,.activity-bars,.folio-allocation,.folio-switch,.report-days a,.stock-mark) {background:var(--card);color:var(--ink);border-color:var(--line)}
+html[data-night=on] body {background:var(--bg)}
+html[data-night=on] :is(.text-zinc-900,.text-zinc-700,.text-zinc-600,.text-zinc-500,.folio-switch button,.al-menu summary) {color:var(--muted)}
+html[data-night=on] :is(.text-teal-800,.text-teal-700,.bench-key b:first-child,.activity-bars b,.activity-day [data-event=bought]) {color:var(--accent)}
+html[data-night=on] :is(.activity-bars em,.activity-day [data-event=sold]) {color:#9fc5ff}
+html[data-night=on] .bench-key b:last-child {color:#eab57a}
+html[data-night=on] :is(.simple-return>span:first-child,.report-sales a span,.folio-switch button[aria-pressed=true],.folio-key button:hover,.folio-key button[aria-pressed=true],.folio-drivers button:hover,.folio-drivers [aria-pressed=true],.report-days a[aria-current],.al-menu a:hover,.activity-day a:hover,.stocks tbody tr:hover,.stocks tbody tr:focus-within) {background:#253d38;color:var(--ink)}
+html[data-night=on] :is(.stock-line,.trade-price svg text) {color:#9dcbb6;fill:#b2c4c1}
+html[data-night=on] .stock-line {fill:none}
+html[data-night=on] .trade-price svg :is(path[stroke="#24445a"],circle[fill="#24445a"]) {stroke:#87d6bc}
+html[data-night=on] .trade-price li b {color:var(--ink)!important}
+html[data-night=on] .folio-ring circle {filter:brightness(1.45)}
+html[data-night=on] .folio-switch {background:var(--bg)}
+html[data-night=on] .stock-name .stock-mark {background:#28423b;color:#bae6d5}
+@media(max-width:1080px){.al-bar {gap:12px}.al-tabs {gap:18px;margin-left:0}}
+@media(max-width:740px){
+ .stock-line {width:53px}
+ .simple-list>div {grid-template-columns:1.25fr 1fr .9fr}
+ .simple-row .stock-line,.simple-return>span:first-child {display:none}
+ .simple-return {justify-content:end}
+ .stock-mark {width:22px;height:22px}
+ .stock-mark img {width:20px;height:20px}
+ .mask-toggle {font-size:11px;gap:4px}
+ .al-bar {gap:0 8px}
+ .al-tabs {gap:5px}
+ .theme-toggle {width:30px;height:30px}
+ .bench .folio-head {flex-wrap:wrap}
+}
+@media(max-width:440px){.al-paper {display:none}.al-menu {margin-left:auto}.al-bar:before {content:"Paper";font-size:10px;color:var(--accent);order:1}.al-brand {order:0}.al-menu,.theme-toggle {order:2}}
